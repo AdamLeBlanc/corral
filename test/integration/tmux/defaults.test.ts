@@ -84,6 +84,37 @@ describe('tmux defaults', () => {
       expect(tf.match(/extkeys/g)).toHaveLength(1);
     }));
 
+  it('finishes a run that was interrupted mid-way (stale pending marker)', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      // A run claimed the marker long ago and died before setting anything.
+      await c.run(['set', '-g', '@corral_server_init', `pending:${Date.now() - 10 * 60_000}`]);
+      await applyServerDefaults(c, defaults);
+      expect(await c.getOption('server', undefined, 'escape-time')).toBe('10');
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBe('1');
+      const tf = await c.run(['show', '-s', 'terminal-features']);
+      expect(tf.match(/extkeys/g)).toHaveLength(1);
+    }));
+
+  it('leaves a run in progress alone (fresh pending marker)', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      const marker = `pending:${Date.now()}`;
+      await c.run(['set', '-g', '@corral_server_init', marker]);
+      await applyServerDefaults(c, defaults);
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBe(marker);
+      expect(await c.run(['show', '-s', 'terminal-features'])).not.toMatch(/extkeys/);
+    }));
+
+  it('applies server defaults again when the marker was reset to an empty value', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      await c.run(['set', '-g', '@corral_server_init', '']);
+      await applyServerDefaults(c, defaults);
+      expect(await c.getOption('server', undefined, 'escape-time')).toBe('10');
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBe('1');
+    }));
+
   it('appends only the missing entries of a multi-entry value', () =>
     withTmux(async (c) => {
       await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);

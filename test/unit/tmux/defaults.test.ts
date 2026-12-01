@@ -11,6 +11,8 @@ describe('parseDefaultLine', () => {
   it('classifies known server names', () => {
     expect(parseDefaultLine('set -g set-clipboard on')?.scope).toBe('server');
     expect(parseDefaultLine('set -g focus-events on')?.scope).toBe('server');
+    expect(parseDefaultLine("set -ga command-alias 'sp=split-window'")?.scope).toBe('server');
+    expect(parseDefaultLine("set -a user-keys '\\e[1;5I'")?.scope).toBe('server');
   });
   it('classifies window options', () => {
     expect(parseDefaultLine('setw -g aggressive-resize on')?.scope).toBe('window');
