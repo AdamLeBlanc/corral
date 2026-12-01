@@ -71,7 +71,7 @@ setw -g monitor-bell on
 
 Each line is sorted by scope:
 
-- **Server-scoped options** are set once per tmux server, guarded by the global marker `@corral_server_init`, so later launches don't overwrite changes you made. With the defaults these are exactly: `escape-time`, `extended-keys`, `terminal-features` (two appended lines), `set-clipboard` and `focus-events`. Any line using `-s` is also treated as server-scoped, as are `terminal-overrides`, `buffer-limit`, `exit-empty` and `history-file`.
+- **Server-scoped options** are set once per tmux server, guarded by the global marker `@corral_server_init`, so later launches don't overwrite changes you made. With the defaults these are exactly: `escape-time`, `extended-keys`, `terminal-features` (two appended lines), `set-clipboard` and `focus-events`. Any line using `-s` is also treated as server-scoped, as are `terminal-overrides`, `buffer-limit`, `exit-empty` and `history-file`. An appended line (`-a`) is skipped when its entry is already present (from your `~/.tmux.conf` or an earlier launch that stopped partway), so entries are never added twice. Keep one entry per appended line: a line such as `',a*:RGB,b*:extkeys'` is checked as a whole.
 - **Session options** are set on each session Corral creates: `mouse`, `history-limit`, `base-index`, `renumber-windows`, `default-terminal`, `status-right`.
 - **Window options** (`setw`, `set -w`, or known window options such as `aggressive-resize`, `pane-border-status`, `pane-border-format`, `monitor-bell`) are set on the agent window and installed as an `after-new-window` hook on the session, so windows you create later get them.
 
