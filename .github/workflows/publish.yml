@@ -1,0 +1,117 @@
+name: Publish
+
+# Fires when a draft release is published by hand in the GitHub UI. This is
+# the only path to the VS Code Marketplace and Open VSX. The rolling nightly
+# release is ignored.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+  PRERELEASE: ${{ github.event.release.prerelease }}
+
+jobs:
+  guard:
+    if: github.event.release.tag_name != 'nightly'
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.guard.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the release is publishable
+        id: guard
+        run: |
+          if ! node scripts/release/cli.mjs should-publish "$TAG"; then
+            echo "Tag $TAG is not a vX.Y.Z release. Not publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node scripts/release/cli.mjs check-tag "$TAG"
+          node scripts/release/cli.mjs check-publish "$PRERELEASE"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  marketplace:
+    needs: guard
+    if: needs.guard.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the secret
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::error::Missing secret VSCE_PAT (see docs/releasing.md)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install vsce
+        run: npm ci --ignore-scripts
+
+      - name: Download the vsix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -p '*.vsix' -D release
+
+      - name: Publish to the VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--pre-release); fi
+          npx vsce publish --packagePath release/*.vsix "${flags[@]}"
+
+  openvsx:
+    needs: guard
+    if: needs.guard.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the secret
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::error::Missing secret OVSX_PAT (see docs/releasing.md)"
+            exit 1
+          fi
+
+      # No checkout in this job, so there is no .nvmrc to read.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the vsix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -p '*.vsix' -D release --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--pre-release); fi
+          npx --yes ovsx publish release/*.vsix "${flags[@]}" -p "$OVSX_PAT"

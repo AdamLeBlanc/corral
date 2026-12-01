@@ -1,0 +1,119 @@
+name: Release
+
+# A vX.Y.Z tag push tests, packages and creates a DRAFT GitHub release.
+# Nothing reaches a store until someone publishes the draft (see publish.yml).
+# Running it by hand is always a dry run: it packages and uploads an artifact.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Package and upload an artifact only (dispatch never creates a release)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # tmux prints its format separator (U+001F) literally only in a UTF-8 locale.
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+  TERM: xterm-256color
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse a non-dry dispatch
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        run: |
+          echo "::error::Real releases come from pushing a vX.Y.Z tag (see docs/releasing.md). Dispatch only supports dry_run=true."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check the tag matches package.json
+        if: github.event_name == 'push'
+        run: node scripts/release/cli.mjs check-tag "$GITHUB_REF_NAME"
+
+      # Fails fast (on dry runs too) when CHANGELOG.md has no section for the version.
+      - name: Extract the release notes
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/release/cli.mjs notes "$version" > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux
+          # Generic identity for tests that commit (never a real address).
+          git config --global user.name "Corral CI"
+          git config --global user.email "ci@localhost"
+          npm run test:integration
+
+      - name: Build
+        run: npm run build
+
+      - name: Package
+        id: package
+        run: |
+          version=$(node -p "require('./package.json').version")
+          ch=$(node scripts/release/cli.mjs channel "$version")
+          vsix="corral-$version.vsix"
+          if [ "$ch" = "pre-release" ]; then
+            npx vsce package --pre-release -o "$vsix"
+          else
+            npx vsce package -o "$vsix"
+          fi
+          echo "Packaged $vsix ($ch)"
+          {
+            echo "version=$version"
+            echo "channel=$ch"
+            echo "vsix=$vsix"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload the dry-run artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: corral-vsix
+          path: ${{ steps.package.outputs.vsix }}
+          if-no-files-found: error
+
+      - name: Create the draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          CH: ${{ steps.package.outputs.channel }}
+          VSIX: ${{ steps.package.outputs.vsix }}
+        run: |
+          flags=()
+          if [ "$CH" = "pre-release" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "$VSIX" \
+            --draft \
+            --verify-tag \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${flags[@]}"
