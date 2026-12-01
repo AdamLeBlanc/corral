@@ -58,7 +58,7 @@ describe('tmux defaults', () => {
       await applyServerDefaults(c, defaults);
       await applyServerDefaults(c, defaults);
       expect(await c.getOption('server', undefined, 'escape-time')).toBe('10');
-      expect(await c.getOption('global', undefined, '@atm_server_init')).toBe('1');
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBe('1');
       const tf = await c.run(['show', '-s', 'terminal-features']);
       expect(tf.match(/extkeys/g)).toHaveLength(1);
     }));

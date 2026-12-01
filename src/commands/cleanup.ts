@@ -121,13 +121,13 @@ export function registerCleanup(sv: Services): vscode.Disposable[] {
       try {
         await fn(node as never);
       } catch (e) {
-        void vscode.window.showErrorMessage(`Agent tmux: ${e instanceof Error ? e.message : String(e)}`);
+        void vscode.window.showErrorMessage(`Corral: ${e instanceof Error ? e.message : String(e)}`);
       } finally {
         await sv.refresher.refreshGit().catch(() => undefined);
       }
     });
   return [
-    reg('agentTmux.killSession', (n: SessionsNode | undefined) => killSessionCommand(sv, n)),
-    reg('agentTmux.removeWorktree', (n: WorktreesNode | undefined) => removeWorktreeCommand(sv, n)),
+    reg('corral.killSession', (n: SessionsNode | undefined) => killSessionCommand(sv, n)),
+    reg('corral.removeWorktree', (n: WorktreesNode | undefined) => removeWorktreeCommand(sv, n)),
   ];
 }

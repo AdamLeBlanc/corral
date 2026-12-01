@@ -30,7 +30,7 @@ function need(sv: Services, arg: Arg): WorktreeView | undefined {
 export function registerWorktreeCommands(sv: Services, view: WorktreesView, state: vscode.Memento): vscode.Disposable[] {
   const reg = vscode.commands.registerCommand;
   return [
-    reg('agentTmux.openChange', async (n?: WorktreesNode) => {
+    reg('corral.openChange', async (n?: WorktreesNode) => {
       if (n?.kind !== 'change') return;
       const { w, f, leftRef } = n;
       const wt = w.worktree.path;
@@ -40,42 +40,42 @@ export function registerWorktreeCommands(sv: Services, view: WorktreesView, stat
       const right = f.kind === 'D' ? baseUri(wt, EMPTY_REF, f.path) : vscode.Uri.file(path.join(wt, f.path));
       await vscode.commands.executeCommand('vscode.diff', left, right, `${f.path} (${branch} vs base)`);
     }),
-    reg('agentTmux.openWorktreeFile', async (n?: WorktreesNode) => {
+    reg('corral.openWorktreeFile', async (n?: WorktreesNode) => {
       if (n?.kind !== 'file') return;
       await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path.join(n.w.worktree.path, n.relPath)));
     }),
-    reg('agentTmux.openWorktreeInNewWindow', async (n?: Arg) => {
+    reg('corral.openWorktreeInNewWindow', async (n?: Arg) => {
       const w = need(sv, n);
       if (w) await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(w.worktree.path), { forceNewWindow: true });
     }),
-    reg('agentTmux.addWorktreeToWorkspace', (n?: Arg) => {
+    reg('corral.addWorktreeToWorkspace', (n?: Arg) => {
       const w = need(sv, n);
       if (!w) return;
       const uri = vscode.Uri.file(w.worktree.path);
       if (vscode.workspace.workspaceFolders?.some((f) => f.uri.fsPath === uri.fsPath)) return;
       vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri, name: w.worktree.branch ?? undefined });
     }),
-    reg('agentTmux.revealWorktree', async (n?: Arg) => {
+    reg('corral.revealWorktree', async (n?: Arg) => {
       const w = need(sv, n);
       if (w) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(w.worktree.path));
     }),
-    reg('agentTmux.copyWorktreePath', async (n?: Arg) => {
+    reg('corral.copyWorktreePath', async (n?: Arg) => {
       const w = need(sv, n);
       if (w) await vscode.env.clipboard.writeText(w.worktree.path);
     }),
-    reg('agentTmux.showSessionChanges', async (n?: Arg) => {
+    reg('corral.showSessionChanges', async (n?: Arg) => {
       const w = need(sv, n);
       if (w) await view.revealChanges(w);
     }),
-    reg('agentTmux.toggleChangesMode', (n?: Arg) => {
+    reg('corral.toggleChangesMode', (n?: Arg) => {
       const w = need(sv, n);
       if (w) view.toggleMode(w);
     }),
-    reg('agentTmux.toggleFilesShowAll', (n?: Arg) => {
+    reg('corral.toggleFilesShowAll', (n?: Arg) => {
       const w = need(sv, n);
       if (w) view.toggleShowAll(w);
     }),
-    reg('agentTmux.changeBase', async (n?: Arg) => {
+    reg('corral.changeBase', async (n?: Arg) => {
       const w = need(sv, n);
       if (!w) return;
       let branches: string[];
@@ -101,7 +101,7 @@ async function setBase(sv: Services, state: vscode.Memento, w: WorktreeView, bas
   // A single setOption per live session; tags are not re-applied wholesale.
   for (const s of live) {
     await sv.tmux
-      .setOption({ scope: 'session', target: s.session.id, name: '@atm_base', value: base })
+      .setOption({ scope: 'session', target: s.session.id, name: '@corral_base', value: base })
       .catch((e) => errors.push(`${s.session.name}: ${e instanceof Error ? e.message : String(e)}`));
   }
   const entries: RegistryEntry[] = w.registry.map((e) => ({ ...e, base }));

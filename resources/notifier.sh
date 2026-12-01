@@ -1,8 +1,8 @@
 #!/bin/sh
-# Hook notifier: writes <ATM_STATE_DIR>/status/<ATM_ID>.json atomically.
+# Hook notifier: writes <CORRAL_STATE_DIR>/status/<CORRAL_ID>.json atomically.
 #   notifier.sh claude <working|needs-attention|idle>      (hook JSON on stdin)
 #   notifier.sh codex <n> [user cmd (n args)] <payload>    (payload is last arg)
-[ -n "$ATM_ID" ] && [ -n "$ATM_STATE_DIR" ] || exit 0
+[ -n "$CORRAL_ID" ] && [ -n "$CORRAL_STATE_DIR" ] || exit 0
 
 provider=$1
 status=""
@@ -25,13 +25,13 @@ else
 fi
 
 if [ -n "$status" ]; then
-  dir=$ATM_STATE_DIR/status
+  dir=$CORRAL_STATE_DIR/status
   mkdir -p "$dir" || exit 0
   ts=$(date +%s%3N)
   case "$ts" in ''|*[!0-9]*) ts=$(( $(date +%s) * 1000 )) ;; esac
-  tmp=$dir/$ATM_ID.json.tmp.$$
+  tmp=$dir/$CORRAL_ID.json.tmp.$$
   printf '{"status":"%s","provider":"%s","ts":%s,"source":"hook"}\n' "$status" "$provider" "$ts" > "$tmp" \
-    && mv -f "$tmp" "$dir/$ATM_ID.json"
+    && mv -f "$tmp" "$dir/$CORRAL_ID.json"
 fi
 
 if [ "$provider" = "codex" ] && [ "$n" -gt 0 ]; then

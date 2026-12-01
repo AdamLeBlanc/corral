@@ -59,7 +59,7 @@ describe('sessions tree', () => {
 
   it('tmux unavailable and no server', () => {
     expect(buildSessionsRoot(model({ tmuxAvailable: false }))).toEqual([
-      { kind: 'empty', message: 'tmux not found — install tmux or set agentTmux.tmuxPath' },
+      { kind: 'empty', message: 'tmux not found — install tmux or set corral.tmuxPath' },
     ]);
     expect(buildSessionsRoot(model({ serverRunning: false }))).toEqual([{ kind: 'empty', message: 'No tmux server running' }]);
     expect(buildSessionsRoot(model({ serverRunning: false, restorable: [entry] })).map((n) => n.kind)).toEqual(['restorable']);

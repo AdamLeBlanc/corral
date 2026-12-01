@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(args: string[], input = '', env: Record<string, string> = { ATM_ID: 't1', ATM_STATE_DIR: dir }) {
+function run(args: string[], input = '', env: Record<string, string> = { CORRAL_ID: 't1', CORRAL_STATE_DIR: dir }) {
   return spawnSync('sh', [script, ...args], { input, env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8' });
 }
 
@@ -50,8 +50,8 @@ describe('notifier.sh', () => {
     expect(readFileSync(out, 'utf8')).toContain('other');
   });
 
-  it('exits 0 and writes nothing without ATM_ID', () => {
-    const r = run(['claude', 'working'], '{}', { ATM_STATE_DIR: dir });
+  it('exits 0 and writes nothing without CORRAL_ID', () => {
+    const r = run(['claude', 'working'], '{}', { CORRAL_STATE_DIR: dir });
     expect(r.status).toBe(0);
     expect(existsSync(path.join(dir, 'status'))).toBe(false);
   });

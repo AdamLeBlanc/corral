@@ -13,7 +13,7 @@ export type SessionsNode =
 
 export function buildSessionsRoot(m: AppModel): SessionsNode[] {
   if (!m.tmuxAvailable) {
-    return [{ kind: 'empty', message: 'tmux not found — install tmux or set agentTmux.tmuxPath' }];
+    return [{ kind: 'empty', message: 'tmux not found — install tmux or set corral.tmuxPath' }];
   }
   if (!m.serverRunning && m.restorable.length === 0) {
     return [{ kind: 'empty', message: 'No tmux server running' }];

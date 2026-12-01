@@ -22,8 +22,8 @@ export const BUILTIN_PROVIDERS: Provider[] = [
     label: 'Claude Code',
     command: 'claude',
     args: [],
-    newSessionArgs: ['--session-id', '${atmId}'],
-    resumeArgs: ['--resume', '${atmId}'],
+    newSessionArgs: ['--session-id', '${corralId}'],
+    resumeArgs: ['--resume', '${corralId}'],
     remoteControlArgs: ['--remote-control', '${sessionName}'],
     env: {},
     hooks: { type: 'claude-settings' },
@@ -104,7 +104,7 @@ export function sanitizeProviders(raw: unknown): Partial<Provider>[] {
 export interface LaunchContext {
   notifierPath: string;
   stateDir: string;
-  atmId: string;
+  corralId: string;
   sessionName: string;
   resume: boolean;
   remoteControl: boolean;
@@ -134,7 +134,7 @@ function codexNotify(notifierPath: string, userNotify: string[] | null): string 
 
 export function buildLaunch(p: Provider, ctx: LaunchContext): string[] {
   const subst = (list: string[]) =>
-    list.map((a) => a.split('${sessionName}').join(ctx.sessionName).split('${atmId}').join(ctx.atmId));
+    list.map((a) => a.split('${sessionName}').join(ctx.sessionName).split('${corralId}').join(ctx.corralId));
   let hookArgs: string[] = [];
   if (p.hooks.type === 'claude-settings') hookArgs = ['--settings', claudeSettings(ctx.notifierPath)];
   else if (p.hooks.type === 'codex-notify') hookArgs = ['-c', codexNotify(ctx.notifierPath, ctx.userCodexNotify)];

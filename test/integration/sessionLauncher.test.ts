@@ -49,13 +49,13 @@ describe('createManagedSession', () => {
     withTmux(async (c) => {
       const { d, req } = await setup(c);
       const r = await createManagedSession(d, req({ gpu: { mode: 'ids', ids: [1] } }));
-      expect(r.atmId).toBe('id-1');
+      expect(r.corralId).toBe('id-1');
       const snap = await c.snapshot();
       const s = snap.sessions.find((x) => x.id === r.sessionId)!;
       expect(s.name).toBe('my-sess');
       expect(s.tags).toMatchObject({ id: 'id-1', provider: 'fake', branch: 'main', base: 'main', hooks: 'none' });
       const env = await c.run(['show-environment', '-t', r.sessionId]);
-      expect(env).toContain('ATM_ID=id-1');
+      expect(env).toContain('CORRAL_ID=id-1');
       expect(env).toContain('CUDA_VISIBLE_DEVICES=1');
       expect(await capture(c, r.sessionId, 'started')).toContain('started');
       const e = await d.registry.get('id-1');
@@ -92,7 +92,7 @@ describe('restoreSession', () => {
         resumeArgs: ['resume'],
       };
       const first = await createManagedSession(d, req({ provider: p }));
-      const entry = (await d.registry.get(first.atmId))!;
+      const entry = (await d.registry.get(first.corralId))!;
       await c.killSession(first.sessionId);
       const sid = await restoreSession(d, entry, p);
       const out = await capture(c, sid, 'fresh');
@@ -105,18 +105,18 @@ describe('restoreSession', () => {
     withTmux(async (c) => {
       const { d, req } = await setup(c);
       const first = await createManagedSession(d, req({ gpu: { mode: 'ids', ids: [2] }, extraEnv: { MINE: 'x' } }));
-      const entry = (await d.registry.get(first.atmId))!;
+      const entry = (await d.registry.get(first.corralId))!;
       expect(entry.env).toEqual({ CUDA_VISIBLE_DEVICES: '2', MINE: 'x' });
       await c.killSession(first.sessionId);
       const newState = await mkdtemp(join(tmpdir(), 'atm-launch2-'));
       const sid = await restoreSession({ ...d, stateDir: newState }, { ...entry, createdAt: 12345 }, { ...fake, env: { PROV: 'new' } });
       const env = await c.run(['show-environment', '-t', sid]);
-      expect(env).toContain(`ATM_STATE_DIR=${newState}`);
-      expect(env).toContain('ATM_ID=id-1');
+      expect(env).toContain(`CORRAL_STATE_DIR=${newState}`);
+      expect(env).toContain('CORRAL_ID=id-1');
       expect(env).toContain('PROV=new');
       expect(env).toContain('CUDA_VISIBLE_DEVICES=2');
       expect(env).toContain('MINE=x');
-      const after = (await d.registry.get(first.atmId))!;
+      const after = (await d.registry.get(first.corralId))!;
       expect(after.createdAt).toBe(12345);
       expect(after.env).toEqual({ CUDA_VISIBLE_DEVICES: '2', MINE: 'x' });
     }));
@@ -125,7 +125,7 @@ describe('restoreSession', () => {
     withTmux(async (c) => {
       const { d, req } = await setup(c);
       const first = await createManagedSession(d, req());
-      const entry = (await d.registry.get(first.atmId))!;
+      const entry = (await d.registry.get(first.corralId))!;
       const sid = await restoreSession(d, entry, fake);
       expect(sid).toBe(first.sessionId);
       expect((await c.snapshot()).sessions).toHaveLength(1);
@@ -153,7 +153,7 @@ describe('relaunchAgent', () => {
         await wait(100);
       }
       expect((await c.snapshot()).panes.find((x) => x.id === pane0.id)!.dead).toBe(true);
-      await relaunchAgent(d, pane0.id, p, { atmId: first.atmId, sessionName: 'my_sess' });
+      await relaunchAgent(d, pane0.id, p, { corralId: first.corralId, sessionName: 'my_sess' });
       const out = await capture(c, first.sessionId, 'fresh');
       expect(out).toContain('fresh');
       const pane = (await c.snapshot()).panes.find((x) => x.id === pane0.id)!;

@@ -82,7 +82,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
       { changedFiles, aheadBehind, listFiles: listTrackedAndUntracked, walkAll },
       (p) => this.emitter.fire(this.nodes.get(p)),
     );
-    this.treeView = vscode.window.createTreeView('agentTmux.worktrees', { treeDataProvider: this });
+    this.treeView = vscode.window.createTreeView('corral.worktrees', { treeDataProvider: this });
     this.signature = modelSignature(refresher.current);
     this.disposables.push(
       this.treeView,
@@ -128,7 +128,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   /** Reveals and expands the worktree's Changes node. */
   async revealChanges(w: WorktreeView): Promise<void> {
-    await vscode.commands.executeCommand('agentTmux.worktrees.focus');
+    await vscode.commands.executeCommand('corral.worktrees.focus');
     await this.treeView.reveal({ kind: 'changes', w }, { select: true, focus: true, expand: true });
   }
 
@@ -308,7 +308,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         item.tooltip = n.f.oldPath ? `${n.f.oldPath} → ${n.f.path}` : n.f.path;
         const icon = KIND_ICON[n.f.kind];
         item.iconPath = new vscode.ThemeIcon(icon.id, new vscode.ThemeColor(icon.color));
-        item.command = { command: 'agentTmux.openChange', title: 'Open Diff', arguments: [n] };
+        item.command = { command: 'corral.openChange', title: 'Open Diff', arguments: [n] };
         return item;
       }
       case 'files': {
@@ -334,7 +334,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         item.contextValue = 'file';
         item.resourceUri = vscode.Uri.file(abs);
         item.iconPath = vscode.ThemeIcon.File;
-        item.command = { command: 'agentTmux.openWorktreeFile', title: 'Open File', arguments: [n] };
+        item.command = { command: 'corral.openWorktreeFile', title: 'Open File', arguments: [n] };
         return item;
       }
       case 'sessions': {
@@ -351,7 +351,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         item.contextValue = n.s.managed ? 'session.managed' : 'session.unmanaged';
         item.iconPath = new vscode.ThemeIcon(STATUS_ICON[n.s.status]);
         item.description = n.s.status;
-        item.command = { command: 'agentTmux.openSession', title: 'Open Session', arguments: [n] };
+        item.command = { command: 'corral.openSession', title: 'Open Session', arguments: [n] };
         return item;
       }
     }

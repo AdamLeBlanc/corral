@@ -15,7 +15,7 @@ import {
   defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName, type GpuSelection,
 } from './newSessionModel';
 
-const LAST_PROVIDER_KEY = 'agentTmux.lastProvider';
+const LAST_PROVIDER_KEY = 'corral.lastProvider';
 
 /** A Worktrees view node (`.w`) or a bare WorktreeView-like value. */
 type WorktreeArg = { w: WorktreeView } | { worktree: { path: string; branch: string | null }; repo: string; base?: string };
@@ -214,7 +214,7 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
 
 export function registerNewSession(sv: Services, state: vscode.Memento): vscode.Disposable[] {
   return [
-    vscode.commands.registerCommand('agentTmux.newSession', () => run(sv, state)),
-    vscode.commands.registerCommand('agentTmux.newSessionInWorktree', (arg?: WorktreeArg) => run(sv, state, arg)),
+    vscode.commands.registerCommand('corral.newSession', () => run(sv, state)),
+    vscode.commands.registerCommand('corral.newSessionInWorktree', (arg?: WorktreeArg) => run(sv, state, arg)),
   ];
 }

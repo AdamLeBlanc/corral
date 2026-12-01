@@ -3,7 +3,7 @@ import { buildSessionsRoot, otherLabel, sessionsChildren, type SessionsNode } fr
 import type { AgentStatus, SessionView } from '../model/types';
 import type { Refresher } from '../services/refresher';
 
-const OTHER_EXPANDED_KEY = 'agentTmux.otherExpanded';
+const OTHER_EXPANDED_KEY = 'corral.otherExpanded';
 
 const STATUS_ICON: Record<AgentStatus, () => vscode.ThemeIcon> = {
   working: () => new vscode.ThemeIcon('sync~spin'),
@@ -37,7 +37,7 @@ export class SessionsView implements vscode.TreeDataProvider<SessionsNode>, vsco
     private readonly refresher: Refresher,
     private readonly workspaceState: vscode.Memento,
   ) {
-    this.treeView = vscode.window.createTreeView('agentTmux.sessions', { treeDataProvider: this });
+    this.treeView = vscode.window.createTreeView('corral.sessions', { treeDataProvider: this });
     this.disposables.push(
       this.treeView,
       this.emitter,
@@ -68,7 +68,7 @@ export class SessionsView implements vscode.TreeDataProvider<SessionsNode>, vsco
 
   /** Focuses the view and expands the Restorable group. */
   async revealRestorable(): Promise<void> {
-    await vscode.commands.executeCommand('agentTmux.sessions.focus');
+    await vscode.commands.executeCommand('corral.sessions.focus');
     const entries = this.refresher.current.restorable;
     if (entries.length === 0) return;
     await this.treeView.reveal({ kind: 'restorable', entries }, { expand: true, focus: true, select: false });
@@ -92,7 +92,7 @@ export class SessionsView implements vscode.TreeDataProvider<SessionsNode>, vsco
         item.iconPath = STATUS_ICON[n.s.status]();
         item.description = sessionDescription(n.s);
         item.tooltip = n.s.session.path;
-        item.command = { command: 'agentTmux.openSession', title: 'Open Session', arguments: [n] };
+        item.command = { command: 'corral.openSession', title: 'Open Session', arguments: [n] };
         return item;
       }
       case 'window': {

@@ -48,17 +48,17 @@ function userEnv(r: LaunchRequest): Record<string, string> {
   return { ...env, ...r.extraEnv };
 }
 
-function buildEnv(d: LauncherDeps, r: LaunchRequest, atmId: string): Record<string, string> {
-  return { ATM_ID: atmId, ATM_STATE_DIR: d.stateDir, ...r.provider.env, ...userEnv(r) };
+function buildEnv(d: LauncherDeps, r: LaunchRequest, corralId: string): Record<string, string> {
+  return { CORRAL_ID: corralId, CORRAL_STATE_DIR: d.stateDir, ...r.provider.env, ...userEnv(r) };
 }
 
 async function buildAgentArgv(
-  d: LauncherDeps, provider: Provider, atmId: string, sessionName: string, resume: boolean,
+  d: LauncherDeps, provider: Provider, corralId: string, sessionName: string, resume: boolean,
 ): Promise<string[]> {
   const ctx: LaunchContext = {
     notifierPath: d.notifierPath,
     stateDir: d.stateDir,
-    atmId,
+    corralId,
     sessionName,
     resume,
     remoteControl: d.remoteControl,
@@ -80,18 +80,18 @@ export async function createManagedSession(
   d: LauncherDeps,
   r: LaunchRequest,
   o: { resume?: boolean; id?: string; createdAt?: number } = {},
-): Promise<{ sessionId: string; atmId: string }> {
-  const atmId = o.id ?? (d.uuid ?? randomUUID)();
-  const env = buildEnv(d, r, atmId);
+): Promise<{ sessionId: string; corralId: string }> {
+  const corralId = o.id ?? (d.uuid ?? randomUUID)();
+  const env = buildEnv(d, r, corralId);
   const name = await uniqueSessionName(d.tmux, r.sessionName);
-  const agentCommand = await buildAgentArgv(d, r.provider, atmId, name, o.resume === true);
+  const agentCommand = await buildAgentArgv(d, r.provider, corralId, name, o.resume === true);
 
   const { sessionId } = await createSessionWithAgentWindow(d.tmux, {
     name, cwd: r.worktree, env, agentCommand, defaults: d.defaults,
   });
   try {
     await d.tmux.setTags(sessionId, {
-      id: atmId, provider: r.provider.id, worktree: r.worktree, repo: r.repo, branch: r.branch, base: r.base,
+      id: corralId, provider: r.provider.id, worktree: r.worktree, repo: r.repo, branch: r.branch, base: r.base,
       hooks: r.provider.hooks.type,
     });
     const setup = r.setupCommand?.trim();
@@ -102,14 +102,14 @@ export async function createManagedSession(
       });
     }
     await d.registry.put({
-      id: atmId, sessionName: name, provider: r.provider.id, worktree: r.worktree, repo: r.repo,
+      id: corralId, sessionName: name, provider: r.provider.id, worktree: r.worktree, repo: r.repo,
       branch: r.branch, base: r.base, env: userEnv(r), createdAt: o.createdAt ?? Date.now(),
     });
   } catch (e) {
     await d.tmux.killSession(sessionId).catch(() => undefined);
     throw e;
   }
-  return { sessionId, atmId };
+  return { sessionId, corralId };
 }
 
 const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -128,14 +128,14 @@ export async function restoreSession(d: LauncherDeps, entry: RegistryEntry, prov
   const { sessionId } = await createManagedSession(d, r, { resume: true, id: entry.id, createdAt: entry.createdAt });
 
   await superviseResume(
-    d, provider, { atmId: entry.id, sessionName: entry.sessionName },
+    d, provider, { corralId: entry.id, sessionName: entry.sessionName },
     (snap) => snap.panes.find((p) => p.sessionId === sessionId && p.isAgent),
   );
   return sessionId;
 }
 
 export interface RelaunchContext {
-  atmId: string;
+  corralId: string;
   sessionName: string;
 }
 
@@ -155,7 +155,7 @@ async function superviseResume(
     if (pane.dead) {
       if (pane.deadStatus !== 0) {
         const sessionName = snap.sessions.find((s) => s.id === pane.sessionId)?.name ?? ctx.sessionName;
-        await d.tmux.respawnPane(pane.id, await buildAgentArgv(d, provider, ctx.atmId, sessionName, false));
+        await d.tmux.respawnPane(pane.id, await buildAgentArgv(d, provider, ctx.corralId, sessionName, false));
       }
       return;
     }
@@ -171,6 +171,6 @@ async function superviseResume(
 export async function relaunchAgent(d: LauncherDeps, paneId: string, provider: Provider, ctx: RelaunchContext): Promise<void> {
   const snap = await d.tmux.snapshot();
   const sessionName = snap.sessions.find((s) => s.id === snap.panes.find((p) => p.id === paneId)?.sessionId)?.name ?? ctx.sessionName;
-  await d.tmux.respawnPane(paneId, await buildAgentArgv(d, provider, ctx.atmId, sessionName, true));
+  await d.tmux.respawnPane(paneId, await buildAgentArgv(d, provider, ctx.corralId, sessionName, true));
   await superviseResume(d, provider, ctx, (s) => s.panes.find((p) => p.id === paneId));
 }

@@ -10,15 +10,15 @@ export const SESSION_FORMAT = fmt([
   'session_path',
   'session_attached',
   'session_activity',
-  '@atm_managed',
-  '@atm_id',
-  '@atm_provider',
-  '@atm_worktree',
-  '@atm_repo',
-  '@atm_branch',
-  '@atm_base',
-  '@atm_hooks',
-  '@atm_view',
+  '@corral_managed',
+  '@corral_id',
+  '@corral_provider',
+  '@corral_worktree',
+  '@corral_repo',
+  '@corral_branch',
+  '@corral_base',
+  '@corral_hooks',
+  '@corral_view',
 ]);
 
 export const WINDOW_FORMAT = fmt([
@@ -42,7 +42,7 @@ export const PANE_FORMAT = fmt([
   'pane_dead',
   'pane_dead_status',
   'window_zoomed_flag',
-  '@atm_agent',
+  '@corral_agent',
 ]);
 
 function rows(out: string): string[][] {

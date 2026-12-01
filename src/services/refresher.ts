@@ -11,8 +11,8 @@ import type { TmuxClient } from '../tmux/client';
 import { gatherModelInputs, registryUpdates } from './gather';
 
 const GIT_TTL_MS = 10_000;
-const PINNED_KEY = 'agentTmux.pinned';
-export const BASES_KEY = 'agentTmux.bases';
+const PINNED_KEY = 'corral.pinned';
+export const BASES_KEY = 'corral.bases';
 
 export interface RefresherDeps {
   tmux: TmuxClient;

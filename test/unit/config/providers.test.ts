@@ -4,7 +4,7 @@ import { BUILTIN_PROVIDERS, buildLaunch, mergeProviders, sanitizeProviders, wrap
 const claude = BUILTIN_PROVIDERS.find((p) => p.id === 'claude')!;
 const codex = BUILTIN_PROVIDERS.find((p) => p.id === 'codex')!;
 const ctx: LaunchContext = {
-  notifierPath: '/n.sh', stateDir: '/state', atmId: 'u-1', sessionName: 'r-feat',
+  notifierPath: '/n.sh', stateDir: '/state', corralId: 'u-1', sessionName: 'r-feat',
   resume: false, remoteControl: true, userCodexNotify: null,
 };
 const plain = (over: Partial<Provider>): Provider => ({
@@ -44,7 +44,7 @@ describe('buildLaunch', () => {
     expect(buildLaunch(plain({ args: ['-a'] }), ctx)).toEqual(['x', '-a']);
   });
   it('substitutes placeholders in every arg list', () => {
-    const p = plain({ args: ['${sessionName}'], newSessionArgs: ['${atmId}'], resumeArgs: ['r-${atmId}'], remoteControlArgs: ['rc-${sessionName}'] });
+    const p = plain({ args: ['${sessionName}'], newSessionArgs: ['${corralId}'], resumeArgs: ['r-${corralId}'], remoteControlArgs: ['rc-${sessionName}'] });
     expect(buildLaunch(p, ctx)).toEqual(['x', 'r-feat', 'rc-r-feat', 'u-1']);
     expect(buildLaunch(p, { ...ctx, resume: true, remoteControl: false })).toEqual(['x', 'r-feat', 'r-u-1']);
   });

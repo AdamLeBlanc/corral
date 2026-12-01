@@ -86,11 +86,11 @@ export function parseDefaultLine(line: string): ParsedOption | null {
 }
 
 export async function applyServerDefaults(c: TmuxClient, opts: ParsedOption[]): Promise<void> {
-  if ((await c.getOption('global', undefined, '@atm_server_init')) !== null) return;
+  if ((await c.getOption('global', undefined, '@corral_server_init')) !== null) return;
   for (const o of opts.filter((x) => x.scope === 'server')) {
     await c.setOption({ scope: 'server', name: o.name, value: o.value, append: o.append });
   }
-  await c.setOption({ scope: 'global', name: '@atm_server_init', value: '1' });
+  await c.setOption({ scope: 'global', name: '@corral_server_init', value: '1' });
 }
 
 function shellQuote(s: string): string {
@@ -117,13 +117,13 @@ export async function createSessionWithAgentWindow(
   o: { name: string; cwd: string; env: Record<string, string>; agentCommand: string[]; defaults: ParsedOption[] },
 ): Promise<{ sessionId: string; windowId: string; paneId: string }> {
   // A throwaway first window lets base-index/history-limit apply before the agent window exists.
-  const sessionId = await c.newSession({ name: o.name, cwd: o.cwd, env: o.env, windowName: '__atm_init' });
+  const sessionId = await c.newSession({ name: o.name, cwd: o.cwd, env: o.env, windowName: '__corral_init' });
   try {
     // After newSession: server options can't be read or set while no server is running (first session).
     await applyServerDefaults(c, o.defaults);
     const initWindowId = (await c.run(['display-message', '-p', '-t', sessionId, '#{window_id}'])).trim();
     await applySessionDefaults(c, sessionId, o.defaults);
-    // Start with a long-lived placeholder so remain-on-exit/@atm_agent are in place before the agent can exit.
+    // Start with a long-lived placeholder so remain-on-exit/@corral_agent are in place before the agent can exit.
     const windowId = await c.newWindow({ target: sessionId, cwd: o.cwd, command: ['sh', '-c', 'sleep 1000000'] });
     // The hook only covers windows created after it was installed; the agent window is set directly because
     // the hook's effect on it isn't relied upon (and options must be in place before the respawn).
@@ -133,7 +133,7 @@ export async function createSessionWithAgentWindow(
     await c.killWindow(initWindowId);
     const paneId = (await c.run(['display-message', '-p', '-t', windowId, '#{pane_id}'])).trim();
     await c.setOption({ scope: 'pane', target: paneId, name: 'remain-on-exit', value: 'on' });
-    await c.setOption({ scope: 'pane', target: paneId, name: '@atm_agent', value: '1' });
+    await c.setOption({ scope: 'pane', target: paneId, name: '@corral_agent', value: '1' });
     await c.respawnPane(paneId, o.agentCommand);
     return { sessionId, windowId, paneId };
   } catch (e) {

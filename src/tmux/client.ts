@@ -168,16 +168,16 @@ export class TmuxClient {
 
   async setTags(sessionTarget: string, tags: AtmTags): Promise<void> {
     const entries: Array<[string, string]> = [
-      ['@atm_id', tags.id],
-      ['@atm_provider', tags.provider],
-      ['@atm_worktree', tags.worktree],
-      ['@atm_repo', tags.repo],
-      ['@atm_branch', tags.branch],
-      ['@atm_base', tags.base],
-      ...(tags.hooks ? [['@atm_hooks', tags.hooks] as [string, string]] : []),
-      ['@atm_managed', '1'],
+      ['@corral_id', tags.id],
+      ['@corral_provider', tags.provider],
+      ['@corral_worktree', tags.worktree],
+      ['@corral_repo', tags.repo],
+      ['@corral_branch', tags.branch],
+      ['@corral_base', tags.base],
+      ...(tags.hooks ? [['@corral_hooks', tags.hooks] as [string, string]] : []),
+      ['@corral_managed', '1'],
     ];
-    // One invocation so a concurrent snapshot never sees a half-tagged session; @atm_managed goes last.
+    // One invocation so a concurrent snapshot never sees a half-tagged session; @corral_managed goes last.
     await this.run(
       entries.flatMap(([name, value], i) => [
         ...(i > 0 ? [';'] : []),
@@ -201,7 +201,7 @@ export class TmuxClient {
     return this.runId([
       'new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name,
       ';',
-      'set-option', '-t', `${o.name}:`, '@atm_view', '1',
+      'set-option', '-t', `${o.name}:`, '@corral_view', '1',
     ]);
   }
 

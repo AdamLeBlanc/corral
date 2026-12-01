@@ -25,9 +25,9 @@ describe('sanitizeSessionName', () => {
 describe('TmuxClient operations', () => {
   it('creates a session with env and sanitized name', () =>
     withTmux(async (c) => {
-      const sid = await c.newSession({ name: NAME, cwd, env: { ATM_ID: 'u1' } });
+      const sid = await c.newSession({ name: NAME, cwd, env: { CORRAL_ID: 'u1' } });
       expect(sid).toMatch(/^\$\d+$/);
-      expect(await c.run(['show-environment', '-t', sid, 'ATM_ID'])).toBe('ATM_ID=u1\n');
+      expect(await c.run(['show-environment', '-t', sid, 'CORRAL_ID'])).toBe('CORRAL_ID=u1\n');
       expect((await c.snapshot()).sessions.find((s) => s.id === sid)?.name).toBe('my-repo-feat-x');
     }));
 

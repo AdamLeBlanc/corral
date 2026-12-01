@@ -24,11 +24,11 @@ function pick(raw: unknown): Partial<WorktreeSetupConfig> {
   return out;
 }
 
-/** `<repo>/.agent-tmux.json` overrides settings key by key; missing/invalid input is ignored. */
+/** `<repo>/.corral.json` overrides settings key by key; missing/invalid input is ignored. */
 export async function loadRepoConfig(repo: string, fromSettings: Partial<WorktreeSetupConfig>): Promise<WorktreeSetupConfig> {
   let fromFile: Partial<WorktreeSetupConfig> = {};
   try {
-    fromFile = pick(JSON.parse(await fs.readFile(path.join(repo, '.agent-tmux.json'), 'utf8')));
+    fromFile = pick(JSON.parse(await fs.readFile(path.join(repo, '.corral.json'), 'utf8')));
   } catch {
     // missing or unparsable
   }

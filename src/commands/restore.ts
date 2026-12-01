@@ -100,7 +100,7 @@ async function restartAgentCommand(sv: Services, arg: Arg): Promise<void> {
     return;
   }
   try {
-    await relaunchAgent(launcherDeps(sv), arg.s.agentPaneId, provider, { atmId: tags.id, sessionName: arg.s.session.name });
+    await relaunchAgent(launcherDeps(sv), arg.s.agentPaneId, provider, { corralId: tags.id, sessionName: arg.s.session.name });
     await sv.refresher.refreshNow();
   } catch (e) {
     void vscode.window.showErrorMessage(`Restart agent failed: ${errText(e)}`);
@@ -122,9 +122,9 @@ export function registerRestore(sv: Services, sessionsView: SessionsView): vscod
   });
   return [
     sub,
-    reg('agentTmux.restoreSession', (a?: Arg) => restoreCommand(sv, a)),
-    reg('agentTmux.restoreAll', () => restoreAllCommand(sv)),
-    reg('agentTmux.dismissRestorable', (a?: Arg) => dismissCommand(sv, a)),
-    reg('agentTmux.restartAgent', (a?: Arg) => restartAgentCommand(sv, a)),
+    reg('corral.restoreSession', (a?: Arg) => restoreCommand(sv, a)),
+    reg('corral.restoreAll', () => restoreAllCommand(sv)),
+    reg('corral.dismissRestorable', (a?: Arg) => dismissCommand(sv, a)),
+    reg('corral.restartAgent', (a?: Arg) => restartAgentCommand(sv, a)),
   ];
 }

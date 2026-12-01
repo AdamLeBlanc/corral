@@ -5,7 +5,7 @@
 - Click a session in the Sessions view: an editor terminal attaches. Clicking again focuses the same terminal.
 - Close the terminal: `tmux ls` is unchanged (the session is still running).
 - In the session terminal, press Ctrl+B then `c`: a tmux window is created.
-- In a plain (non-tmux) terminal, Ctrl+B behaves as it does without the extension: VS Code sends it to the shell (in bash that's cursor-back, or a bell on an empty line), not to the sidebar. With **Developer: Toggle Keyboard Shortcuts Troubleshooting** on, the log shows `agentTmux.sendPrefix` was not matched.
+- In a plain (non-tmux) terminal, Ctrl+B behaves as it does without the extension: VS Code sends it to the shell (in bash that's cursor-back, or a bell on an empty line), not to the sidebar. With **Developer: Toggle Keyboard Shortcuts Troubleshooting** on, the log shows `corral.sendPrefix` was not matched.
 - "Open Window in Own Terminal" (window node context menu) shows a second window side by side. Closing it removes the `-view-` session from `tmux ls`.
 - Run **Developer: Reload Window** with 2 session terminals open: no duplicate tabs, the sessions are still running, and Ctrl+B still reaches tmux.
 
@@ -18,13 +18,13 @@
 - Kill Window and Kill Pane show a modal confirmation. Kill Pane on the agent pane shows "Use Kill Session to stop the agent" and kills nothing.
 - Select Pane / Toggle Pane Zoom: the pane is focused / zoomed in the attached terminal.
 - Open Shell Beside Agent (managed session): a shell pane is split next to the agent in the worktree and the session terminal is shown or focused.
-- Adopt: with an unmanaged tmux session (`tmux new -s manual`), right-click, Adopt Session as Managed, pick a provider and worktree. The session gains the managed menus, `tmux show -t manual @atm_managed` prints 1, and `<stateDir>/sessions/<id>.json` exists.
+- Adopt: with an unmanaged tmux session (`tmux new -s manual`), right-click, Adopt Session as Managed, pick a provider and worktree. The session gains the managed menus, `tmux show -t manual @corral_managed` prints 1, and `<stateDir>/sessions/<id>.json` exists.
 - Pin / Unpin: an unrelated session under "Other tmux sessions" moves into the main list after Pin, and back to "Other" after Unpin.
 - From the command palette (no node), each command uses the focused tmux terminal's session, or asks which session/window/pane.
 
 ## New agent session
 
-- Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @atm_provider` is correct.
+- Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @corral_provider` is correct.
 - The GPU picker states the exact value of each item ("CUDA_VISIBLE_DEVICES unset", "=0", "empty: hides every GPU"), and typing "gpu" in it does not bring up "CPU only". GPU items show `used by: <session>` for GPUs claimed by other sessions.
 - Run `printenv CUDA_VISIBLE_DEVICES; echo "exit=$?"` in a "shell beside agent" pane: it matches the pick (exit=1 for "All GPUs", an empty line and exit=0 for "CPU only", the index for a GPU). The session's description in the Sessions view shows `GPU 0` or `CPU only` (nothing for "All GPUs").
 - Start from an orphaned worktree (listed first, described `orphaned`): no setup runs and no files are copied.
@@ -39,7 +39,7 @@
 - Reload the window while a session is waiting: no notification fires (the badge and status bar still show it).
 - A session that becomes waiting while its terminal and the window are focused is acked immediately, with no notification.
 - Ctrl+Alt+N (Cmd+Alt+N on macOS) opens the longest-waiting session; repeated presses cycle through the waiting sessions. With none waiting it shows "No sessions waiting". Clicking the status-bar item does the same.
-- With `agentTmux.attention.includeUnrelated` off, an unrelated waiting session is not counted, notified or opened by Ctrl+Alt+N; turning it on includes them.
+- With `corral.attention.includeUnrelated` off, an unrelated waiting session is not counted, notified or opened by Ctrl+Alt+N; turning it on includes them.
 
 ## Human check: provider fallback patterns (needs authenticated CLIs)
 
@@ -60,7 +60,7 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 - Edit a file in an expanded worktree: after about a second the Changes list and `+N` count update. Collapse the worktree and edit again: no refresh happens.
 - Files opens an editable file. The toggle on the Files node switches between tracked/untracked and all files (excluding `.git`).
 - "Add to Workspace" adds the worktree folder. "Open in New Window", "Reveal in File Explorer" and "Copy Path" work.
-- "Change Base Branch…" on a worktree with a live session updates `tmux show -t <s> @atm_base` and the `+/↑/↓` numbers; on a worktree without a session the choice persists across a window reload.
+- "Change Base Branch…" on a worktree with a live session updates `tmux show -t <s> @corral_base` and the `+/↑/↓` numbers; on a worktree without a session the choice persists across a window reload.
 - "Show Session Changes" on a managed session in the Sessions view reveals and expands that worktree's Changes node.
 - A repo that is not open in the window does not appear.
 
@@ -81,13 +81,13 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 2. Simulate a reboot with `tmux kill-server`.
 3. The notification "2 agent session(s) can be restored" appears once (not again until the window is reloaded), with "Restore all" and "Show". "Show" focuses the Sessions view and expands the `Restorable` group. The Worktrees view shows both worktrees as `⟲ restorable`.
 4. "Restore all" (notification, or the inline button on the `Restorable` group) shows a progress notification and brings both back in the same worktrees, with the previous conversation (`--continue` / `resume --last`), the same session names, and the same `CUDA_VISIBLE_DEVICES`.
-5. Kill the server again and use "Restore Session" on a single restorable entry (or on a restorable worktree): it comes back and its terminal opens. A provider removed from `agentTmux.providers` shows "Provider '<id>' is not configured" and doesn't stop other restores.
+5. Kill the server again and use "Restore Session" on a single restorable entry (or on a restorable worktree): it comes back and its terminal opens. A provider removed from `corral.providers` shows "Provider '<id>' is not configured" and doesn't stop other restores.
 6. Kill the server again and use "Dismiss" on one entry: it is removed with no confirmation and its worktree becomes orphaned.
 7. Exit an agent (`/exit`) in a live session: the session shows `exited` with a Restart Agent inline button. Restart resumes the conversation in the same pane.
 8. Rename a session, then `tmux kill-server`, then restore. It comes back with the new name.
 
 ## Packaging and install
 
-- Build the VSIX with `npm run build && npm run package`, then `code --install-extension agent-tmux-manager-0.0.1.vsix` and reload the window.
+- Build the VSIX with `npm run build && npm run package`, then `code --install-extension corral-0.0.1.vsix` and reload the window.
 - After activation, `ls -l <stateDir>/bin/notifier.sh` shows mode `-rwxr-xr-x`, even if the packaged copy lost its mode.
 - Run every section of this file end to end, including the provider fallback patterns check.

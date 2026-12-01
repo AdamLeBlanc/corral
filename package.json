@@ -1,9 +1,9 @@
 {
-  "name": "agent-tmux-manager",
-  "displayName": "Agent tmux Manager",
-  "description": "Manage tmux-backed coding-agent sessions and git worktrees.",
-  "version": "0.0.1",
-  "publisher": "agent-tmux-manager",
+  "name": "corral",
+  "displayName": "Corral",
+  "description": "Round up your coding agents: Claude Code, Codex and friends, each in its own tmux session and git worktree.",
+  "version": "0.1.0",
+  "publisher": "your-publisher-id",
   "license": "MIT",
   "private": true,
   "engines": {
@@ -23,235 +23,235 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "agentTmux",
-          "title": "Agent tmux",
+          "id": "corral",
+          "title": "Corral",
           "icon": "$(server-process)"
         }
       ]
     },
     "views": {
-      "agentTmux": [
+      "corral": [
         {
-          "id": "agentTmux.sessions",
+          "id": "corral.sessions",
           "name": "Sessions"
         },
         {
-          "id": "agentTmux.worktrees",
+          "id": "corral.worktrees",
           "name": "Worktrees"
         }
       ]
     },
     "commands": [
       {
-        "command": "agentTmux.refresh",
+        "command": "corral.refresh",
         "title": "Refresh",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(refresh)"
       },
       {
-        "command": "agentTmux.openSession",
+        "command": "corral.openSession",
         "title": "Open Session",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(link-external)"
       },
       {
-        "command": "agentTmux.sendPrefix",
+        "command": "corral.sendPrefix",
         "title": "Send tmux Prefix (Ctrl+B)",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.sendKeys",
+        "command": "corral.sendKeys",
         "title": "Send Keys to Terminal",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.renameSession",
+        "command": "corral.renameSession",
         "title": "Rename Session",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.renameWindow",
+        "command": "corral.renameWindow",
         "title": "Rename Window",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.newWindow",
+        "command": "corral.newWindow",
         "title": "New Window",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.newWindowInTerminal",
+        "command": "corral.newWindowInTerminal",
         "title": "New Window in Own Terminal",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.openWindowInTerminal",
+        "command": "corral.openWindowInTerminal",
         "title": "Open Window in Own Terminal",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.selectWindow",
+        "command": "corral.selectWindow",
         "title": "Select Window",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.killSession",
+        "command": "corral.killSession",
         "title": "Kill Session",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.removeWorktree",
+        "command": "corral.removeWorktree",
         "title": "Remove Worktree",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.killWindow",
+        "command": "corral.killWindow",
         "title": "Kill Window",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.splitHorizontal",
+        "command": "corral.splitHorizontal",
         "title": "Split Pane Horizontally",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(split-horizontal)"
       },
       {
-        "command": "agentTmux.splitVertical",
+        "command": "corral.splitVertical",
         "title": "Split Pane Vertically",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.selectPane",
+        "command": "corral.selectPane",
         "title": "Select Pane",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.zoomPane",
+        "command": "corral.zoomPane",
         "title": "Toggle Pane Zoom",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.killPane",
+        "command": "corral.killPane",
         "title": "Kill Pane",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.shellBesideAgent",
+        "command": "corral.shellBesideAgent",
         "title": "Open Shell Beside Agent",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(terminal)"
       },
       {
-        "command": "agentTmux.adoptSession",
+        "command": "corral.adoptSession",
         "title": "Adopt Session as Managed",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.pinSession",
+        "command": "corral.pinSession",
         "title": "Pin Session",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.unpinSession",
+        "command": "corral.unpinSession",
         "title": "Unpin Session",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.newSession",
+        "command": "corral.newSession",
         "title": "New Agent Session…",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(add)"
       },
       {
-        "command": "agentTmux.newSessionInWorktree",
+        "command": "corral.newSessionInWorktree",
         "title": "New Agent Session in Worktree…",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(add)"
       },
       {
-        "command": "agentTmux.nextWaiting",
+        "command": "corral.nextWaiting",
         "title": "Open Next Waiting Session",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(bell)"
       },
       {
-        "command": "agentTmux.openChange",
+        "command": "corral.openChange",
         "title": "Open Change",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(diff)"
       },
       {
-        "command": "agentTmux.openWorktreeFile",
+        "command": "corral.openWorktreeFile",
         "title": "Open File",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.openWorktreeInNewWindow",
+        "command": "corral.openWorktreeInNewWindow",
         "title": "Open Worktree in New Window",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(multiple-windows)"
       },
       {
-        "command": "agentTmux.addWorktreeToWorkspace",
+        "command": "corral.addWorktreeToWorkspace",
         "title": "Add Worktree to Workspace",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(add)"
       },
       {
-        "command": "agentTmux.revealWorktree",
+        "command": "corral.revealWorktree",
         "title": "Reveal Worktree in File Explorer",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.copyWorktreePath",
+        "command": "corral.copyWorktreePath",
         "title": "Copy Worktree Path",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.showSessionChanges",
+        "command": "corral.showSessionChanges",
         "title": "Show Session Changes",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(git-compare)"
       },
       {
-        "command": "agentTmux.toggleChangesMode",
+        "command": "corral.toggleChangesMode",
         "title": "Toggle Changes: Branch / Uncommitted",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(git-compare)"
       },
       {
-        "command": "agentTmux.toggleFilesShowAll",
+        "command": "corral.toggleFilesShowAll",
         "title": "Toggle Files: Tracked / All",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(eye)"
       },
       {
-        "command": "agentTmux.changeBase",
+        "command": "corral.changeBase",
         "title": "Change Base Branch…",
-        "category": "Agent tmux"
+        "category": "Corral"
       },
       {
-        "command": "agentTmux.restoreSession",
+        "command": "corral.restoreSession",
         "title": "Restore Session",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(debug-restart)"
       },
       {
-        "command": "agentTmux.restoreAll",
+        "command": "corral.restoreAll",
         "title": "Restore All Sessions",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(history)"
       },
       {
-        "command": "agentTmux.dismissRestorable",
+        "command": "corral.dismissRestorable",
         "title": "Dismiss Restorable Session",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(close)"
       },
       {
-        "command": "agentTmux.restartAgent",
+        "command": "corral.restartAgent",
         "title": "Restart Agent",
-        "category": "Agent tmux",
+        "category": "Corral",
         "icon": "$(debug-restart)"
       }
     ],
@@ -259,379 +259,379 @@
       {
         "key": "ctrl+alt+n",
         "mac": "cmd+alt+n",
-        "command": "agentTmux.nextWaiting"
+        "command": "corral.nextWaiting"
       },
       {
         "key": "ctrl+b",
-        "command": "agentTmux.sendPrefix",
-        "when": "terminalFocus && agentTmux.tmuxTerminalFocused && agentTmux.prefixIsCtrlB && config.agentTmux.ctrlBPassthrough"
+        "command": "corral.sendPrefix",
+        "when": "terminalFocus && corral.tmuxTerminalFocused && corral.prefixIsCtrlB && config.corral.ctrlBPassthrough"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "agentTmux.removeWorktree",
+          "command": "corral.removeWorktree",
           "when": "false"
         },
         {
-          "command": "agentTmux.sendKeys",
+          "command": "corral.sendKeys",
           "when": "false"
         },
         {
-          "command": "agentTmux.openChange",
+          "command": "corral.openChange",
           "when": "false"
         },
         {
-          "command": "agentTmux.openWorktreeFile",
+          "command": "corral.openWorktreeFile",
           "when": "false"
         },
         {
-          "command": "agentTmux.openWorktreeInNewWindow",
+          "command": "corral.openWorktreeInNewWindow",
           "when": "false"
         },
         {
-          "command": "agentTmux.addWorktreeToWorkspace",
+          "command": "corral.addWorktreeToWorkspace",
           "when": "false"
         },
         {
-          "command": "agentTmux.revealWorktree",
+          "command": "corral.revealWorktree",
           "when": "false"
         },
         {
-          "command": "agentTmux.copyWorktreePath",
+          "command": "corral.copyWorktreePath",
           "when": "false"
         },
         {
-          "command": "agentTmux.showSessionChanges",
+          "command": "corral.showSessionChanges",
           "when": "false"
         },
         {
-          "command": "agentTmux.toggleChangesMode",
+          "command": "corral.toggleChangesMode",
           "when": "false"
         },
         {
-          "command": "agentTmux.toggleFilesShowAll",
+          "command": "corral.toggleFilesShowAll",
           "when": "false"
         },
         {
-          "command": "agentTmux.changeBase",
+          "command": "corral.changeBase",
           "when": "false"
         },
         {
-          "command": "agentTmux.restoreSession",
+          "command": "corral.restoreSession",
           "when": "false"
         },
         {
-          "command": "agentTmux.dismissRestorable",
+          "command": "corral.dismissRestorable",
           "when": "false"
         },
         {
-          "command": "agentTmux.restartAgent",
+          "command": "corral.restartAgent",
           "when": "false"
         }
       ],
       "view/item/context": [
         {
-          "command": "agentTmux.killSession",
-          "when": "viewItem =~ /^session\\./ && (view == agentTmux.sessions || view == agentTmux.worktrees)",
+          "command": "corral.killSession",
+          "when": "viewItem =~ /^session\\./ && (view == corral.sessions || view == corral.worktrees)",
           "group": "9_cleanup@0"
         },
         {
-          "command": "agentTmux.removeWorktree",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\.(active|restorable|orphaned)$/",
+          "command": "corral.removeWorktree",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\.(active|restorable|orphaned)$/",
           "group": "9_cleanup@1"
         },
         {
-          "command": "agentTmux.renameSession",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "command": "corral.renameSession",
+          "when": "view == corral.sessions && viewItem =~ /^session\\./",
           "group": "1_session@0"
         },
         {
-          "command": "agentTmux.newWindow",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "command": "corral.newWindow",
+          "when": "view == corral.sessions && viewItem =~ /^session\\./",
           "group": "1_session@1"
         },
         {
-          "command": "agentTmux.newWindowInTerminal",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "command": "corral.newWindowInTerminal",
+          "when": "view == corral.sessions && viewItem =~ /^session\\./",
           "group": "1_session@2"
         },
         {
-          "command": "agentTmux.shellBesideAgent",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.managed/",
+          "command": "corral.shellBesideAgent",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.managed/",
           "group": "1_session@3"
         },
         {
-          "command": "agentTmux.adoptSession",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.unmanaged/",
+          "command": "corral.adoptSession",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.unmanaged/",
           "group": "2_manage@0"
         },
         {
-          "command": "agentTmux.pinSession",
-          "when": "view == agentTmux.sessions && viewItem == session.unmanaged",
+          "command": "corral.pinSession",
+          "when": "view == corral.sessions && viewItem == session.unmanaged",
           "group": "2_manage@1"
         },
         {
-          "command": "agentTmux.unpinSession",
-          "when": "view == agentTmux.sessions && viewItem == session.unmanaged.pinned",
+          "command": "corral.unpinSession",
+          "when": "view == corral.sessions && viewItem == session.unmanaged.pinned",
           "group": "2_manage@2"
         },
         {
-          "command": "agentTmux.openWindowInTerminal",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.openWindowInTerminal",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@0"
         },
         {
-          "command": "agentTmux.selectWindow",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.selectWindow",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@1"
         },
         {
-          "command": "agentTmux.renameWindow",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.renameWindow",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@2"
         },
         {
-          "command": "agentTmux.splitHorizontal",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.splitHorizontal",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@3"
         },
         {
-          "command": "agentTmux.splitVertical",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.splitVertical",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@4"
         },
         {
-          "command": "agentTmux.killWindow",
-          "when": "view == agentTmux.sessions && viewItem == window",
+          "command": "corral.killWindow",
+          "when": "view == corral.sessions && viewItem == window",
           "group": "1_window@5"
         },
         {
-          "command": "agentTmux.selectPane",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.selectPane",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "1_pane@0"
         },
         {
-          "command": "agentTmux.zoomPane",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.zoomPane",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "1_pane@1"
         },
         {
-          "command": "agentTmux.splitHorizontal",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.splitHorizontal",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "1_pane@2"
         },
         {
-          "command": "agentTmux.splitVertical",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.splitVertical",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "1_pane@3"
         },
         {
-          "command": "agentTmux.killPane",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.killPane",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "1_pane@4"
         },
         {
-          "command": "agentTmux.newSessionInWorktree",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.newSessionInWorktree",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "1_session@0"
         },
         {
-          "command": "agentTmux.changeBase",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.changeBase",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "2_base@0"
         },
         {
-          "command": "agentTmux.openWorktreeInNewWindow",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.openWorktreeInNewWindow",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "3_open@0"
         },
         {
-          "command": "agentTmux.addWorktreeToWorkspace",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.addWorktreeToWorkspace",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "3_open@1"
         },
         {
-          "command": "agentTmux.revealWorktree",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.revealWorktree",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "3_open@2"
         },
         {
-          "command": "agentTmux.copyWorktreePath",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.copyWorktreePath",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "3_open@3"
         },
         {
-          "command": "agentTmux.toggleChangesMode",
-          "when": "view == agentTmux.worktrees && viewItem == changes",
+          "command": "corral.toggleChangesMode",
+          "when": "view == corral.worktrees && viewItem == changes",
           "group": "1_changes@0"
         },
         {
-          "command": "agentTmux.toggleFilesShowAll",
-          "when": "view == agentTmux.worktrees && viewItem == files",
+          "command": "corral.toggleFilesShowAll",
+          "when": "view == corral.worktrees && viewItem == files",
           "group": "1_files@0"
         },
         {
-          "command": "agentTmux.openChange",
-          "when": "view == agentTmux.worktrees && viewItem == change",
+          "command": "corral.openChange",
+          "when": "view == corral.worktrees && viewItem == change",
           "group": "1_change@0"
         },
         {
-          "command": "agentTmux.openWorktreeFile",
-          "when": "view == agentTmux.worktrees && viewItem == file",
+          "command": "corral.openWorktreeFile",
+          "when": "view == corral.worktrees && viewItem == file",
           "group": "1_file@0"
         },
         {
-          "command": "agentTmux.openSession",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^session\\./",
+          "command": "corral.openSession",
+          "when": "view == corral.worktrees && viewItem =~ /^session\\./",
           "group": "1_session@0"
         },
         {
-          "command": "agentTmux.showSessionChanges",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.managed/",
+          "command": "corral.showSessionChanges",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.managed/",
           "group": "3_worktree@0"
         },
         {
-          "command": "agentTmux.changeBase",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.managed/",
+          "command": "corral.changeBase",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.managed/",
           "group": "3_worktree@1"
         },
         {
-          "command": "agentTmux.restoreSession",
-          "when": "view == agentTmux.sessions && viewItem == restorableEntry",
+          "command": "corral.restoreSession",
+          "when": "view == corral.sessions && viewItem == restorableEntry",
           "group": "1_restore@0"
         },
         {
-          "command": "agentTmux.dismissRestorable",
-          "when": "view == agentTmux.sessions && viewItem == restorableEntry",
+          "command": "corral.dismissRestorable",
+          "when": "view == corral.sessions && viewItem == restorableEntry",
           "group": "1_restore@1"
         },
         {
-          "command": "agentTmux.restoreAll",
-          "when": "view == agentTmux.sessions && viewItem == restorable",
+          "command": "corral.restoreAll",
+          "when": "view == corral.sessions && viewItem == restorable",
           "group": "1_restore@0"
         },
         {
-          "command": "agentTmux.restoreSession",
-          "when": "view == agentTmux.worktrees && viewItem == worktree.restorable",
+          "command": "corral.restoreSession",
+          "when": "view == corral.worktrees && viewItem == worktree.restorable",
           "group": "1_restore@0"
         },
         {
-          "command": "agentTmux.dismissRestorable",
-          "when": "view == agentTmux.worktrees && viewItem == worktree.restorable",
+          "command": "corral.dismissRestorable",
+          "when": "view == corral.worktrees && viewItem == worktree.restorable",
           "group": "1_restore@1"
         },
         {
-          "command": "agentTmux.restartAgent",
-          "when": "view == agentTmux.sessions && viewItem == session.managed.exited",
+          "command": "corral.restartAgent",
+          "when": "view == corral.sessions && viewItem == session.managed.exited",
           "group": "1_session@4"
         }
       ],
       "view/item/inline": [
         {
-          "command": "agentTmux.shellBesideAgent",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.managed/",
+          "command": "corral.shellBesideAgent",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.managed/",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.openSession",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "command": "corral.openSession",
+          "when": "view == corral.sessions && viewItem =~ /^session\\./",
           "group": "inline@1"
         },
         {
-          "command": "agentTmux.splitHorizontal",
-          "when": "view == agentTmux.sessions && viewItem == pane",
+          "command": "corral.splitHorizontal",
+          "when": "view == corral.sessions && viewItem == pane",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.newSessionInWorktree",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.newSessionInWorktree",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.openWorktreeInNewWindow",
-          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\./",
+          "command": "corral.openWorktreeInNewWindow",
+          "when": "view == corral.worktrees && viewItem =~ /^worktree\\./",
           "group": "inline@1"
         },
         {
-          "command": "agentTmux.toggleChangesMode",
-          "when": "view == agentTmux.worktrees && viewItem == changes",
+          "command": "corral.toggleChangesMode",
+          "when": "view == corral.worktrees && viewItem == changes",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.toggleFilesShowAll",
-          "when": "view == agentTmux.worktrees && viewItem == files",
+          "command": "corral.toggleFilesShowAll",
+          "when": "view == corral.worktrees && viewItem == files",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.showSessionChanges",
-          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.managed/",
+          "command": "corral.showSessionChanges",
+          "when": "view == corral.sessions && viewItem =~ /^session\\.managed/",
           "group": "inline@2"
         },
         {
-          "command": "agentTmux.restoreSession",
-          "when": "view == agentTmux.sessions && viewItem == restorableEntry",
+          "command": "corral.restoreSession",
+          "when": "view == corral.sessions && viewItem == restorableEntry",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.dismissRestorable",
-          "when": "view == agentTmux.sessions && viewItem == restorableEntry",
+          "command": "corral.dismissRestorable",
+          "when": "view == corral.sessions && viewItem == restorableEntry",
           "group": "inline@1"
         },
         {
-          "command": "agentTmux.restoreAll",
-          "when": "view == agentTmux.sessions && viewItem == restorable",
+          "command": "corral.restoreAll",
+          "when": "view == corral.sessions && viewItem == restorable",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.restartAgent",
-          "when": "view == agentTmux.sessions && viewItem == session.managed.exited",
+          "command": "corral.restartAgent",
+          "when": "view == corral.sessions && viewItem == session.managed.exited",
           "group": "inline@0"
         },
         {
-          "command": "agentTmux.restoreSession",
-          "when": "view == agentTmux.worktrees && viewItem == worktree.restorable",
+          "command": "corral.restoreSession",
+          "when": "view == corral.worktrees && viewItem == worktree.restorable",
           "group": "inline@2"
         }
       ],
       "view/title": [
         {
-          "command": "agentTmux.newSession",
-          "when": "view == agentTmux.sessions",
+          "command": "corral.newSession",
+          "when": "view == corral.sessions",
           "group": "navigation"
         },
         {
-          "command": "agentTmux.refresh",
-          "when": "view == agentTmux.worktrees",
+          "command": "corral.refresh",
+          "when": "view == corral.worktrees",
           "group": "navigation"
         }
       ]
     },
     "configuration": {
-      "title": "Agent tmux Manager",
+      "title": "Corral",
       "properties": {
-        "agentTmux.tmuxPath": {
+        "corral.tmuxPath": {
           "type": "string",
           "default": "tmux",
           "description": "Path to the tmux executable."
         },
-        "agentTmux.pollIntervalMs": {
+        "corral.pollIntervalMs": {
           "type": "number",
           "default": 2000,
           "minimum": 250,
           "description": "How often (ms) tmux sessions and agent status are polled."
         },
-        "agentTmux.stateDir": {
+        "corral.stateDir": {
           "type": "string",
           "default": "",
-          "description": "State directory. Empty uses $XDG_STATE_HOME/agent-tmux (default ~/.local/state/agent-tmux)."
+          "description": "State directory. Empty uses $XDG_STATE_HOME/corral (default ~/.local/state/corral)."
         },
-        "agentTmux.worktreeRoot": {
+        "corral.worktreeRoot": {
           "type": "string",
           "default": "",
           "description": "Parent directory for new worktrees. Empty places them next to the repository in <repo>.worktrees."
         },
-        "agentTmux.tmuxDefaults": {
+        "corral.tmuxDefaults": {
           "type": "array",
           "items": {
             "type": "string"
@@ -656,7 +656,7 @@
           ],
           "description": "tmux option lines applied when the extension creates sessions."
         },
-        "agentTmux.providers": {
+        "corral.providers": {
           "type": "array",
           "items": {
             "type": "object"
@@ -664,38 +664,38 @@
           "default": [],
           "description": "Custom or overriding agent providers (merged by id over the built-in claude and codex providers)."
         },
-        "agentTmux.remoteControl": {
+        "corral.remoteControl": {
           "type": "boolean",
           "default": false,
           "description": "Start remote control automatically: launch Claude with --remote-control so the session can be followed from your phone. Off by default; you can still run /remote-control inside a session."
         },
-        "agentTmux.gpuPicker": {
+        "corral.gpuPicker": {
           "type": "boolean",
           "default": true,
           "description": "Offer GPU selection when launching sessions."
         },
-        "agentTmux.attention.silenceSeconds": {
+        "corral.attention.silenceSeconds": {
           "type": "number",
           "default": 20,
           "minimum": 0,
           "description": "Seconds of unchanged output before an agent without hook data is considered idle."
         },
-        "agentTmux.attention.notify": {
+        "corral.attention.notify": {
           "type": "boolean",
           "default": true,
           "description": "Show a notification when an agent starts waiting on you."
         },
-        "agentTmux.attention.includeUnrelated": {
+        "corral.attention.includeUnrelated": {
           "type": "boolean",
           "default": false,
           "description": "Count waiting sessions unrelated to this window in the badge and status bar."
         },
-        "agentTmux.ctrlBPassthrough": {
+        "corral.ctrlBPassthrough": {
           "type": "boolean",
           "default": true,
           "description": "Send Ctrl+B to the terminal (the tmux prefix) instead of VS Code."
         },
-        "agentTmux.worktreeSetup": {
+        "corral.worktreeSetup": {
           "type": "object",
           "scope": "resource",
           "default": {

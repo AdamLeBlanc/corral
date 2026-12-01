@@ -6,7 +6,7 @@ export function resolveStateDir(
 ): string {
   if (setting) return setting;
   const base = env.XDG_STATE_HOME || path.join(env.HOME ?? '', '.local', 'state');
-  return path.join(base, 'agent-tmux');
+  return path.join(base, 'corral');
 }
 
 export const registryFile = (stateDir: string, id: string): string =>

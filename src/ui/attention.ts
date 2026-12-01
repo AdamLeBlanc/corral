@@ -27,12 +27,12 @@ export class AttentionUi implements vscode.Disposable {
 
   constructor(private readonly deps: AttentionDeps) {
     this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-    this.statusBar.command = 'agentTmux.nextWaiting';
+    this.statusBar.command = 'corral.nextWaiting';
     this.disposables.push(
       this.statusBar,
       deps.refresher.onDidChange((m) => this.onModel(m)),
       deps.terminals.onDidFocusSession((id) => this.onFocus(id)),
-      vscode.commands.registerCommand('agentTmux.nextWaiting', () => this.nextWaiting()),
+      vscode.commands.registerCommand('corral.nextWaiting', () => this.nextWaiting()),
     );
   }
 

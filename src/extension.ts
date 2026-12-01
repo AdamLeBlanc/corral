@@ -24,12 +24,12 @@ import { WorktreesView } from './views/worktreesView';
 let services: Services | undefined;
 
 export function getServices(): Services {
-  if (!services) throw new Error('Agent tmux Manager is not activated');
+  if (!services) throw new Error('Corral is not activated');
   return services;
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const out = vscode.window.createOutputChannel('Agent tmux');
+  const out = vscode.window.createOutputChannel('Corral');
   context.subscriptions.push(out);
   const log = (msg: string): void => out.appendLine(`[${new Date().toISOString()}] ${msg}`);
 
@@ -64,7 +64,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     attention,
     terminals,
     refresher.onDidChange(() => void terminals.adopt()),
-    vscode.commands.registerCommand('agentTmux.openSession', async (node?: SessionsNode) => {
+    vscode.commands.registerCommand('corral.openSession', async (node?: SessionsNode) => {
       let opened: SessionView | undefined;
       if (node?.kind === 'session') {
         opened = node.s;
@@ -84,20 +84,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ...registerRestore(services, sessionsView),
     ...registerNewSession(services, context.globalState),
     ...registerWorktreeCommands(services, worktreesView, context.workspaceState),
-    vscode.commands.registerCommand('agentTmux.sendPrefix', () =>
+    vscode.commands.registerCommand('corral.sendPrefix', () =>
       vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: '\u0002' }),
     ),
-    vscode.commands.registerCommand('agentTmux.sendKeys', (args?: { text?: string }) =>
+    vscode.commands.registerCommand('corral.sendKeys', (args?: { text?: string }) =>
       vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: args?.text ?? '' }),
     ),
     watcher,
     watcher.onDidCreate(onStatusFile),
     watcher.onDidChange(onStatusFile),
     watcher.onDidDelete(onStatusFile),
-    vscode.commands.registerCommand('agentTmux.refresh', () => refresher.refreshGit()),
+    vscode.commands.registerCommand('corral.refresh', () => refresher.refreshGit()),
     onSettingsChanged((e) => {
-      if (e.affectsConfiguration('agentTmux.tmuxPath') || e.affectsConfiguration('agentTmux.stateDir')) {
-        void vscode.window.showInformationMessage('Agent tmux: reload the window to apply the tmux path / state directory change.');
+      if (e.affectsConfiguration('corral.tmuxPath') || e.affectsConfiguration('corral.stateDir')) {
+        void vscode.window.showInformationMessage('Corral: reload the window to apply the tmux path / state directory change.');
       }
       void refresher.refreshNow();
     }),

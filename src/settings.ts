@@ -24,7 +24,7 @@ export interface Settings {
   worktreeSetup: WorktreeSetup;
 }
 
-const SECTION = 'agentTmux';
+const SECTION = 'corral';
 
 const strings = (v: unknown, fallback: string[]): string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : fallback;

@@ -110,7 +110,7 @@ async function adoptSession(sv: Services, s: SessionView): Promise<void> {
     createdAt: Date.now(),
   };
   // Mark the agent pane, then tag: if either fails, no orphan registry entry is left behind.
-  await sv.tmux.setOption({ scope: 'pane', target: agentPaneId, name: '@atm_agent', value: '1' });
+  await sv.tmux.setOption({ scope: 'pane', target: agentPaneId, name: '@corral_agent', value: '1' });
   await sv.tmux.setTags(s.session.id, {
     id: entry.id, provider: entry.provider, worktree: entry.worktree, repo: entry.repo, branch: entry.branch, base: entry.base,
   });
@@ -126,7 +126,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       try {
         await fn(node);
       } catch (e) {
-        void vscode.window.showErrorMessage(`Agent tmux: ${e instanceof Error ? e.message : String(e)}`);
+        void vscode.window.showErrorMessage(`Corral: ${e instanceof Error ? e.message : String(e)}`);
       } finally {
         await refresher.refreshNow().catch(() => undefined);
       }
@@ -138,7 +138,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
   };
 
   return [
-    reg('agentTmux.renameSession', async (node) => {
+    reg('corral.renameSession', async (node) => {
       const s = await resolveSession(sv, node);
       if (!s) return;
       const input = await vscode.window.showInputBox({ prompt: 'Rename tmux session', value: s.session.name, validateInput: (v) => (sanitizeSessionName(v) ? undefined : 'Name required') });
@@ -153,31 +153,31 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
         await refresher.pin(name);
       }
     }),
-    reg('agentTmux.renameWindow', async (node) => {
+    reg('corral.renameWindow', async (node) => {
       const t = await resolveWindow(sv, node);
       if (!t) return;
       const name = await vscode.window.showInputBox({ prompt: 'Rename tmux window', value: t.w.name, validateInput: (v) => (v.trim() ? undefined : 'Name required') });
       if (name?.trim()) await tmux.renameWindow(t.w.id, name.trim());
     }),
-    reg('agentTmux.newWindow', async (node) => {
+    reg('corral.newWindow', async (node) => {
       const s = await resolveSession(sv, node);
       if (s) await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s) });
     }),
-    reg('agentTmux.newWindowInTerminal', async (node) => {
+    reg('corral.newWindowInTerminal', async (node) => {
       const s = await resolveSession(sv, node);
       if (!s) return;
       const windowId = await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s), detached: true });
       await terminals.openWindowInOwnTerminal(s.session, windowId);
     }),
-    reg('agentTmux.openWindowInTerminal', async (node) => {
+    reg('corral.openWindowInTerminal', async (node) => {
       const t = await resolveWindow(sv, node);
       if (t) await terminals.openWindowInOwnTerminal(t.s.session, t.w.id);
     }),
-    reg('agentTmux.selectWindow', async (node) => {
+    reg('corral.selectWindow', async (node) => {
       const t = await resolveWindow(sv, node);
       if (t) await tmux.selectWindow(t.w.id);
     }),
-    reg('agentTmux.killWindow', async (node) => {
+    reg('corral.killWindow', async (node) => {
       const t = await resolveWindow(sv, node);
       if (!t) return;
       if (windowHasAgent(t.s, t.w)) {
@@ -186,19 +186,19 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       }
       if ((await confirmKill(`Kill window "${t.w.name}" in ${t.s.session.name}?`))) await tmux.killWindow(t.w.id);
     }),
-    reg('agentTmux.splitHorizontal', split('horizontal')),
-    reg('agentTmux.splitVertical', split('vertical')),
-    reg('agentTmux.selectPane', async (node) => {
+    reg('corral.splitHorizontal', split('horizontal')),
+    reg('corral.splitVertical', split('vertical')),
+    reg('corral.selectPane', async (node) => {
       const t = await resolvePane(sv, node);
       if (!t) return;
       await tmux.selectWindow(t.w.id);
       await tmux.selectPane(t.p.id);
     }),
-    reg('agentTmux.zoomPane', async (node) => {
+    reg('corral.zoomPane', async (node) => {
       const t = await resolvePane(sv, node);
       if (t) await tmux.toggleZoom(t.p.id);
     }),
-    reg('agentTmux.killPane', async (node) => {
+    reg('corral.killPane', async (node) => {
       const t = await resolvePane(sv, node);
       if (!t) return;
       if (t.p.isAgent || t.p.id === t.s.agentPaneId) {
@@ -207,7 +207,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       }
       if (await confirmKill(`Kill pane ${t.p.id} (${t.p.currentCommand})?`)) await tmux.killPane(t.p.id);
     }),
-    reg('agentTmux.shellBesideAgent', async (node) => {
+    reg('corral.shellBesideAgent', async (node) => {
       const s = await resolveSession(sv, node, (x) => x.agentPaneId !== null);
       if (!s) return;
       if (!s.agentPaneId) {
@@ -217,7 +217,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       await tmux.splitPane({ target: s.agentPaneId, direction: 'horizontal', cwd: resolveCwdForNewShell(s) });
       terminals.openSession(s.session);
     }),
-    reg('agentTmux.adoptSession', async (node) => {
+    reg('corral.adoptSession', async (node) => {
       const s = await resolveSession(sv, node, canAdopt);
       if (!s) return;
       if (s.managed) {
@@ -226,11 +226,11 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       }
       await adoptSession(sv, s);
     }),
-    reg('agentTmux.pinSession', async (node) => {
+    reg('corral.pinSession', async (node) => {
       const s = await resolveSession(sv, node, canPin);
       if (s) await refresher.pin(s.session.name);
     }),
-    reg('agentTmux.unpinSession', async (node) => {
+    reg('corral.unpinSession', async (node) => {
       const s = await resolveSession(sv, node, canUnpin);
       if (s) await refresher.unpin(s.session.name);
     }),

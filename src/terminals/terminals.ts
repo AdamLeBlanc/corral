@@ -43,11 +43,11 @@ export class TerminalManager implements vscode.Disposable {
     } catch {
       // no server: tmux's default prefix is C-b
     }
-    await vscode.commands.executeCommand('setContext', 'agentTmux.prefixIsCtrlB', isCtrlB);
+    await vscode.commands.executeCommand('setContext', 'corral.prefixIsCtrlB', isCtrlB);
   }
 
   private setFocusedKey(value: boolean): void {
-    void vscode.commands.executeCommand('setContext', 'agentTmux.tmuxTerminalFocused', value);
+    void vscode.commands.executeCommand('setContext', 'corral.tmuxTerminalFocused', value);
   }
 
   /**

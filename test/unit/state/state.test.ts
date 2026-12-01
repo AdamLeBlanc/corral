@@ -15,10 +15,10 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('resolveStateDir', () => {
   it('uses XDG_STATE_HOME', () => {
-    expect(resolveStateDir(undefined, { XDG_STATE_HOME: '/x', HOME: '/h' })).toBe('/x/agent-tmux');
+    expect(resolveStateDir(undefined, { XDG_STATE_HOME: '/x', HOME: '/h' })).toBe('/x/corral');
   });
   it('falls back to ~/.local/state', () => {
-    expect(resolveStateDir(undefined, { HOME: '/h' })).toBe('/h/.local/state/agent-tmux');
+    expect(resolveStateDir(undefined, { HOME: '/h' })).toBe('/h/.local/state/corral');
   });
   it('prefers the setting', () => {
     expect(resolveStateDir('/s', { HOME: '/h' })).toBe('/s');
