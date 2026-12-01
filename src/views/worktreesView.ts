@@ -3,33 +3,19 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { aheadBehind, changedFiles, listTrackedAndUntracked, type ChangedFile } from '../git/changes';
 import {
-  buildFileTree, buildWorktreesRoot, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
-  type FileTreeNode, type WorktreesNode, type WorktreeStats,
+  buildWorktreesRoot, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
+  type FileTreeNode, type WorktreesNode,
 } from '../model/worktreesTree';
 import type { AgentStatus, AppModel, WorktreeView } from '../model/types';
 import type { Refresher } from '../services/refresher';
-
-export type ChangesMode = 'branch' | 'uncommitted';
+import { ownerWorktree, WorktreeData, type ChangesMode, type WorktreeKey } from './worktreeData';
 
 const WATCH_DEBOUNCE_MS = 1000;
-
-interface ChangesResult {
-  files: ChangedFile[];
-  leftRef: string;
-  error?: string;
-}
-
-interface Cached<T> {
-  key: string;
-  value: Promise<T>;
-}
 
 interface Watch {
   watcher: vscode.FileSystemWatcher;
   timer?: NodeJS.Timeout;
 }
-
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const KIND_ICON: Record<ChangedFile['kind'], { id: string; color: string }> = {
   M: { id: 'diff-modified', color: 'gitDecoration.modifiedResourceForeground' },
@@ -86,17 +72,16 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   private readonly modes = new Map<string, ChangesMode>();
   private readonly showAll = new Map<string, boolean>();
-  private readonly changesCache = new Map<string, Cached<ChangesResult>>();
-  private readonly statsCache = new Map<string, { key: string; value: WorktreeStats }>();
-  private readonly statsPending = new Set<string>();
-  private readonly filesCache = new Map<string, Cached<FileTreeNode>>();
-  private readonly errors = new Map<string, string>();
   private readonly watches = new Map<string, Watch>();
-  /** Bumped on explicit invalidation so cache keys change. */
-  private generation = 0;
+  private readonly nodes = new Map<string, WorktreesNode>();
+  private readonly data: WorktreeData;
   private signature = '';
 
   constructor(private readonly refresher: Refresher) {
+    this.data = new WorktreeData(
+      { changedFiles, aheadBehind, listFiles: listTrackedAndUntracked, walkAll },
+      (p) => this.emitter.fire(this.nodes.get(p)),
+    );
     this.treeView = vscode.window.createTreeView('agentTmux.worktrees', { treeDataProvider: this });
     this.signature = modelSignature(refresher.current);
     this.disposables.push(
@@ -104,14 +89,18 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
       this.emitter,
       refresher.onDidChange((m) => this.onModel(m)),
       refresher.onDidRefreshGit(() => {
-        this.invalidateAll();
+        this.data.invalidateAll();
         this.emitter.fire(undefined);
       }),
       this.treeView.onDidExpandElement((e) => {
         if (e.element.kind === 'worktree') this.watch(e.element.w);
       }),
       this.treeView.onDidCollapseElement((e) => {
-        if (e.element.kind === 'worktree') this.unwatch(e.element.w.worktree.path);
+        const n = e.element;
+        if (n.kind === 'worktree') this.unwatch(n.w.worktree.path);
+        // Collapsing a container hides everything beneath it, so stop watching those worktrees too.
+        else if (n.kind === 'orphanGroup') n.items.forEach((w) => this.unwatch(w.worktree.path));
+        else if (n.kind === 'repo') n.r.worktrees.forEach((w) => this.unwatch(w.worktree.path));
       }),
       { dispose: () => [...this.watches.keys()].forEach((p) => this.unwatch(p)) },
     );
@@ -145,27 +134,11 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   // ---- invalidation and watching --------------------------------------------------------------
 
-  private invalidateAll(): void {
-    this.generation++;
-    this.changesCache.clear();
-    this.errors.clear();
-    this.statsCache.clear();
-    this.filesCache.clear();
-  }
-
-  private invalidate(worktreePath: string): void {
-    this.generation++;
-    this.changesCache.delete(worktreePath);
-    this.statsCache.delete(worktreePath);
-    this.filesCache.delete(worktreePath);
-  }
-
   private onModel(m: AppModel): void {
     const live = new Set(m.repos.flatMap((r) => r.worktrees.map((w) => w.worktree.path)));
     for (const p of [...this.watches.keys()]) if (!live.has(p)) this.unwatch(p);
-    for (const cache of [this.changesCache, this.statsCache, this.filesCache]) {
-      for (const p of [...cache.keys()]) if (!live.has(p)) cache.delete(p);
-    }
+    this.data.forget(live);
+    for (const p of [...this.nodes.keys()]) if (!live.has(p)) this.nodes.delete(p);
     const sig = modelSignature(m);
     if (sig === this.signature) return;
     this.signature = sig;
@@ -179,17 +152,23 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     const entry: Watch = { watcher };
     const onEvent = (uri: vscode.Uri): void => {
       if (/[\\/]\.git([\\/]|$)/.test(uri.fsPath)) return;
+      // Events from nested worktrees (e.g. under .claude/worktrees) belong to those worktrees.
+      if (ownerWorktree(uri.fsPath, this.knownPaths()) !== p) return;
       if (entry.timer) clearTimeout(entry.timer);
       entry.timer = setTimeout(() => {
         entry.timer = undefined;
-        this.invalidate(p);
-        this.emitter.fire(undefined);
+        this.data.invalidate(p);
+        this.emitter.fire(this.nodes.get(p));
       }, WATCH_DEBOUNCE_MS);
     };
     watcher.onDidCreate(onEvent);
     watcher.onDidChange(onEvent);
     watcher.onDidDelete(onEvent);
     this.watches.set(p, entry);
+  }
+
+  private knownPaths(): string[] {
+    return this.refresher.current.repos.flatMap((r) => r.worktrees.map((w) => w.worktree.path));
   }
 
   private unwatch(p: string): void {
@@ -200,59 +179,8 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     this.watches.delete(p);
   }
 
-  // ---- lazy loaders ---------------------------------------------------------------------------
-
-  private changes(w: WorktreeView): Promise<ChangesResult> {
-    const p = w.worktree.path;
-    const mode = this.mode(w);
-    const key = `${w.worktree.head}|${w.base}|${mode}|${this.generation}`;
-    const hit = this.changesCache.get(p);
-    if (hit?.key === key) return hit.value;
-    const value = changedFiles(p, { mode, base: w.base }).then(
-      (r): ChangesResult => r,
-      (e): ChangesResult => ({ files: [], leftRef: 'HEAD', error: errText(e) }),
-    );
-    void value.then((r) => {
-      const had = this.errors.get(p);
-      if (r.error) this.errors.set(p, r.error);
-      else this.errors.delete(p);
-      if (had !== r.error) this.emitter.fire(undefined);
-    });
-    this.changesCache.set(p, { key, value });
-    return value;
-  }
-
-  private statsKey(w: WorktreeView): string {
-    return `${w.worktree.head}|${w.base}|${this.mode(w)}|${this.generation}`;
-  }
-
-  private loadStats(w: WorktreeView, node: WorktreesNode): void {
-    const p = w.worktree.path;
-    const key = this.statsKey(w);
-    const hit = this.statsCache.get(p);
-    if (hit?.key === key) return;
-    const pendingKey = `${p}|${key}`;
-    if (this.statsPending.has(pendingKey)) return;
-    this.statsPending.add(pendingKey);
-    void (async () => {
-      const [c, ab] = await Promise.all([this.changes(w), aheadBehind(p, w.base).catch(() => undefined)]);
-      const value: WorktreeStats = { changed: c.error ? undefined : c.files.length, ahead: ab?.ahead, behind: ab?.behind };
-      if (this.statsKey(w) === key) {
-        this.statsCache.set(p, { key, value });
-        this.emitter.fire(node);
-      }
-    })().finally(() => this.statsPending.delete(pendingKey));
-  }
-
-  private fileTree(w: WorktreeView): Promise<FileTreeNode> {
-    const p = w.worktree.path;
-    const all = this.showAll.get(p) === true;
-    const key = `${all}|${this.generation}`;
-    const hit = this.filesCache.get(p);
-    if (hit?.key === key) return hit.value;
-    const value = (all ? walkAll(p) : listTrackedAndUntracked(p).catch(() => [])).then(buildFileTree);
-    this.filesCache.set(p, { key, value });
-    return value;
+  private key(w: WorktreeView): WorktreeKey {
+    return { path: w.worktree.path, head: w.worktree.head, base: w.base };
   }
 
   // ---- TreeDataProvider -----------------------------------------------------------------------
@@ -267,11 +195,11 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
       case 'worktree':
         return worktreeChildren(n.w);
       case 'changes': {
-        const c = await this.changes(n.w);
+        const c = await this.data.changes(this.key(n.w), this.mode(n.w));
         return c.files.map((f) => ({ kind: 'change', w: n.w, f, leftRef: c.leftRef }));
       }
       case 'files':
-        return this.dirChildren(n.w, (await this.fileTree(n.w)));
+        return this.dirChildren(n.w, await this.data.fileTree(n.w.worktree.path, this.showAll.get(n.w.worktree.path) === true));
       case 'dir':
         return this.dirChildren(n.w, n.node);
       case 'sessions':
@@ -348,12 +276,10 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem(worktreeLabel(w), C.Collapsed);
         item.id = `worktree:${w.worktree.path}`;
         item.contextValue = `worktree.${w.state}`;
-        const stats = this.statsCache.get(w.worktree.path);
-        if (stats?.key === this.statsKey(w)) item.description = worktreeDescription(w, stats.value);
-        else {
-          item.description = worktreeDescription(w);
-          this.loadStats(w, n);
-        }
+        this.nodes.set(w.worktree.path, n);
+        const stats = this.data.stats(this.key(w), this.mode(w));
+        item.description = worktreeDescription(w, stats);
+        if (!stats) this.data.loadStats(this.key(w), this.mode(w));
         item.tooltip = `${w.worktree.path}\nbase: ${w.base}`;
         item.iconPath = this.stateIcon(w);
         return item;
@@ -365,7 +291,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         item.contextValue = 'changes';
         item.description = mode === 'branch' ? `vs ${n.w.base}` : 'uncommitted';
         item.iconPath = new vscode.ThemeIcon('git-compare');
-        const error = this.errors.get(n.w.worktree.path);
+        const error = this.data.error(n.w.worktree.path);
         if (error) {
           item.description = 'git error';
           item.tooltip = error;
