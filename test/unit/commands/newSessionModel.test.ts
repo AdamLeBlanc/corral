@@ -124,6 +124,13 @@ describe('remoteBranchChoices', () => {
     );
     expect(out).toMatchObject([{ branch: 'x', remote: 'origin', description: 'remote branch · origin, upstream' }]);
   });
+  it('tracks the first remote when one remote name prefixes another', () => {
+    const out = remoteBranchChoices(
+      [{ remote: 'origin', branch: 'x' }, { remote: 'origin-x', branch: 'x' }],
+      [],
+    );
+    expect(out).toMatchObject([{ branch: 'x', remote: 'origin' }]);
+  });
 });
 
 describe('orderWorktreeChoices with remotes', () => {

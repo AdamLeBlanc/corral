@@ -151,8 +151,9 @@ describe('remote branches', () => {
     expect(await listBranches(clone)).toContain('main');
   });
 
-  it('addWorktree with track creates a local branch from the remote ref', async () => {
+  it('addWorktree with track sets the upstream even with branch.autoSetupMerge=false', async () => {
     const { clone } = await makeRemoteAndClone();
+    await git(clone, 'config', 'branch.autoSetupMerge', 'false');
     const wt = defaultWorktreePath(clone, 'feat/x/y');
     await addWorktree(clone, {
       path: wt,
@@ -163,5 +164,16 @@ describe('remote branches', () => {
     });
     expect(await listBranches(clone)).toContain('feat/x/y');
     expect(await currentBranch(wt)).toBe('feat/x/y');
+    expect((await git(clone, 'rev-parse', '--abbrev-ref', 'feat/x/y@{u}')).trim()).toBe('origin/feat/x/y');
+  });
+
+  it('listRemoteBranches follows git remote order when one remote name prefixes another', async () => {
+    const { bare, clone } = await makeRemoteAndClone();
+    const bare2 = join(dirname(clone), 'remote2.git');
+    await git(dirname(clone), 'clone', '-q', '--bare', bare, bare2);
+    await git(clone, 'remote', 'add', 'origin-x', bare2);
+    await git(clone, 'fetch', '-q', '--all');
+    const refs = (await listRemoteBranches(clone)).filter((r) => r.branch === 'feat/x/y');
+    expect(refs.map((r) => r.remote)).toEqual(['origin', 'origin-x']);
   });
 });

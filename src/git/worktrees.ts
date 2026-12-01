@@ -51,10 +51,12 @@ export async function addWorktree(
   repo: string,
   o: { path: string; branch: string; base?: string; track?: string; existingBranch: boolean },
 ): Promise<void> {
-  const start = o.track ?? o.base;
+  const start = o.base;
   const args = o.existingBranch
     ? ['worktree', 'add', o.path, o.branch]
-    : ['worktree', 'add', '-b', o.branch, o.path, ...(start ? [start] : [])];
+    : o.track
+      ? ['worktree', 'add', '--track', '-b', o.branch, o.path, o.track]
+      : ['worktree', 'add', '-b', o.branch, o.path, ...(start ? [start] : [])];
   await runGit(repo, args);
 }
 
@@ -145,5 +147,7 @@ export async function listRemoteBranches(repo: string): Promise<RemoteRef[]> {
     const branch = rest.slice(remote.length + 1);
     if (branch && branch !== 'HEAD') result.push({ remote, branch });
   }
+  // for-each-ref sorts by refname ('-' before '/'), so restore `git remote` order (stable sort).
+  result.sort((a, b) => remotes.indexOf(a.remote) - remotes.indexOf(b.remote));
   return result;
 }
