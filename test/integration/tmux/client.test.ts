@@ -39,7 +39,10 @@ describe('TmuxClient operations', () => {
       let snap = await c.snapshot();
       expect(snap.windows.find((w) => w.id === wid)?.name).toBe('w2');
       const pane = snap.panes.find((p) => p.windowId === wid)!;
-      expect(pane.currentCommand).toMatch(/sleep|sh/);
+      // Until the forked child execs, its process name is still "tmux".
+      await waitFor(async () =>
+        /sleep|sh/.test((await c.snapshot()).panes.find((p) => p.id === pane.id)?.currentCommand ?? ''),
+      );
 
       const pid = await c.splitPane({ target: pane.id, direction: 'horizontal', cwd });
       expect(pid).toMatch(/^%\d+$/);
