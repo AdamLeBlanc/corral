@@ -12,6 +12,7 @@ import { StatusStore } from './state/status';
 import type { SessionsNode } from './model/sessionsTree';
 import { TerminalManager } from './terminals/terminals';
 import { TmuxClient } from './tmux/client';
+import { AttentionUi } from './ui/attention';
 import { SessionsView } from './views/sessionsView';
 
 let services: Services | undefined;
@@ -47,8 +48,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(stateDir), 'status/*'));
   const onStatusFile = (): void => void refresher.refreshNow();
 
+  const attention = new AttentionUi({ refresher, status, terminals, treeView: sessionsView.treeView, settings: getSettings });
+
   context.subscriptions.push(
     sessionsView,
+    attention,
     terminals,
     refresher.onDidChange(() => void terminals.adopt()),
     vscode.commands.registerCommand('agentTmux.openSession', async (node?: SessionsNode) => {

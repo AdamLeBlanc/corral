@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSessionsRoot, otherLabel, sessionsChildren } from '../../../src/model/sessionsTree';
+import { buildSessionsRoot, otherLabel, pickNextWaiting, sessionsChildren } from '../../../src/model/sessionsTree';
 import type { AppModel, RegistryEntry, SessionView, WindowView } from '../../../src/model/types';
 import type { TmuxPane } from '../../../src/tmux/types';
 
@@ -63,5 +63,32 @@ describe('sessions tree', () => {
     ]);
     expect(buildSessionsRoot(model({ serverRunning: false }))).toEqual([{ kind: 'empty', message: 'No tmux server running' }]);
     expect(buildSessionsRoot(model({ serverRunning: false, restorable: [entry] })).map((n) => n.kind)).toEqual(['restorable']);
+  });
+});
+
+describe('pickNextWaiting', () => {
+  const w = (name: string, since: number, o: Partial<SessionView> = {}): SessionView =>
+    sv(name, { waiting: true, statusSince: since, ...o });
+  const A = w('A', 10);
+  const B = w('B', 20);
+  const C = w('C', 30);
+  const D = sv('D');
+  const all = [C, D, A, B];
+
+  it('picks the oldest, then cycles', () => {
+    expect(pickNextWaiting(all, null)).toBe(A);
+    expect(pickNextWaiting(all, A.session.id)).toBe(B);
+    expect(pickNextWaiting(all, C.session.id)).toBe(A);
+  });
+  it('restarts when lastId is no longer waiting', () => {
+    expect(pickNextWaiting(all, D.session.id)).toBe(A);
+  });
+  it('skips unrelated unless includeUnrelated', () => {
+    const U = w('U', 5, { related: false });
+    expect(pickNextWaiting([U, A], null)).toBe(A);
+    expect(pickNextWaiting([U, A], null, true)).toBe(U);
+  });
+  it('returns null when none waiting', () => {
+    expect(pickNextWaiting([D, w('U', 1, { related: false })], null)).toBeNull();
   });
 });

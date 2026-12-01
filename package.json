@@ -157,9 +157,20 @@
         "title": "New Agent Session in Worktree…",
         "category": "Agent tmux",
         "icon": "$(add)"
+      },
+      {
+        "command": "agentTmux.nextWaiting",
+        "title": "Open Next Waiting Session",
+        "category": "Agent tmux",
+        "icon": "$(bell)"
       }
     ],
     "keybindings": [
+      {
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "command": "agentTmux.nextWaiting"
+      },
       {
         "key": "ctrl+b",
         "command": "agentTmux.sendPrefix",

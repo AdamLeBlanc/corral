@@ -1,3 +1,4 @@
+import { countsAsWaiting } from './attention';
 import type { TmuxPane } from '../tmux/types';
 import type { AppModel, RegistryEntry, SessionView, WindowView } from './types';
 
@@ -44,4 +45,13 @@ export function sessionsChildren(n: SessionsNode): SessionsNode[] {
 export function otherLabel(n: SessionsNode): string {
   if (n.kind !== 'other') return '';
   return `Other tmux sessions (${n.sessions.length})` + (n.waiting ? ` · ${n.waiting} waiting` : '');
+}
+
+export function pickNextWaiting(sessions: SessionView[], lastId: string | null, includeUnrelated = false): SessionView | null {
+  const waiting = sessions
+    .filter((s) => countsAsWaiting(s, includeUnrelated))
+    .sort((a, b) => a.statusSince - b.statusSince);
+  if (waiting.length === 0) return null;
+  const i = lastId === null ? -1 : waiting.findIndex((s) => s.session.id === lastId);
+  return waiting[(i + 1) % waiting.length];
 }

@@ -30,3 +30,21 @@
 - Start a second agent on the same worktree: a modal warns, and "Launch anyway" proceeds.
 - "Choose base…" asks for a base branch; plain "New worktree…" uses the current branch. Escape at any step creates nothing.
 - Branch names that git rejects (`a..b`) or that already exist are refused in the input box.
+
+## Attention
+
+- When Claude asks a permission question: the bell icon on the session, the Sessions view badge, the `$(bell) N` status-bar item, and an "<name>: needs your input" notification appear. Focusing the session terminal clears them.
+- When Codex finishes a turn: the notification reads "<name>: finished — your turn".
+- Reload the window while a session is waiting: no notification fires (the badge and status bar still show it).
+- A session that becomes waiting while its terminal and the window are focused is acked immediately, with no notification.
+- Ctrl+Alt+N (Cmd+Alt+N on macOS) opens the longest-waiting session; repeated presses cycle through the waiting sessions. With none waiting it shows "No sessions waiting". Clicking the status-bar item does the same.
+- With `agentTmux.attention.includeUnrelated` off, an unrelated waiting session is not counted, notified or opened by Ctrl+Alt+N; turning it on includes them.
+
+## Human check: provider fallback patterns (needs authenticated CLIs)
+
+Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
+
+1. Launch a real Claude session and a real Codex session via the extension.
+2. Trigger a permission prompt in each, for example by asking it to run `ls`.
+3. Copy the prompt lines from `tmux capture-pane -p -t <agent pane>` into `test/unit/fixtures/claude-prompt.txt` and `test/unit/fixtures/codex-prompt.txt`.
+4. Add a unit test asserting the builtin `waitingPatterns` match those fixtures, and adjust the patterns in `BUILTIN_PROVIDERS` until they do.
