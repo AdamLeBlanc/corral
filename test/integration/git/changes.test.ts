@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { aheadBehind, changedFiles, listTrackedAndUntracked, showFileAtRef } from '../../../src/git/changes';
+import { aheadBehind, changedFiles, listIgnored, listTrackedAndUntracked, showFileAtRef } from '../../../src/git/changes';
 import { addWorktree, defaultWorktreePath } from '../../../src/git/worktrees';
 import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
 
@@ -32,6 +32,17 @@ describe('changes', () => {
     expect(await showFileAtRef(wt, branch.leftRef, 'untracked.txt')).toBe('');
     expect(await aheadBehind(wt, 'main')).toEqual({ ahead: 1, behind: 0 });
     expect((await listTrackedAndUntracked(wt)).sort()).toEqual(['a.txt', 'committed.txt', 'untracked.txt']);
+  });
+
+  it('lists ignored paths, collapsing ignored folders', async () => {
+    const wt = await setup();
+    await writeIn(wt, '.gitignore', 'node_modules/\n.env\n*.log\n');
+    await writeIn(wt, '.env', 'x\n');
+    await writeIn(wt, 'node_modules/p/index.js', 'x\n');
+    await writeIn(wt, 'run 1.log', 'x\n');
+    await writeIn(wt, 'src/debug.log', 'x\n');
+    await writeIn(wt, 'notes/plan.md', 'x\n');
+    expect((await listIgnored(wt)).sort()).toEqual(['.env', 'node_modules/', 'run 1.log', 'src/', 'src/debug.log']);
   });
 
   it('reports renames', async () => {

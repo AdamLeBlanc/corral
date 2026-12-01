@@ -67,6 +67,13 @@ export async function listTrackedAndUntracked(worktree: string): Promise<string[
   return [...new Set(out.split('\0').filter(Boolean))];
 }
 
+/** Gitignored paths in the worktree; a wholly ignored folder is one `dir/` entry. */
+export async function listIgnored(worktree: string): Promise<string[]> {
+  if (!existsSync(worktree)) return [];
+  const out = await runGit(worktree, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
+  return out.split('\0').filter(Boolean);
+}
+
 /** File contents at ref, or '' if the file doesn't exist there. */
 export async function showFileAtRef(worktree: string, ref: string, path: string): Promise<string> {
   try {
