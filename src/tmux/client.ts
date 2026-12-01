@@ -168,17 +168,21 @@ export class TmuxClient {
 
   async setTags(sessionTarget: string, tags: AtmTags): Promise<void> {
     const entries: Array<[string, string]> = [
-      ['@atm_managed', '1'],
       ['@atm_id', tags.id],
       ['@atm_provider', tags.provider],
       ['@atm_worktree', tags.worktree],
       ['@atm_repo', tags.repo],
       ['@atm_branch', tags.branch],
       ['@atm_base', tags.base],
+      ['@atm_managed', '1'],
     ];
-    for (const [name, value] of entries) {
-      await this.setOption({ scope: 'session', target: sessionTarget, name, value });
-    }
+    // One invocation so a concurrent snapshot never sees a half-tagged session; @atm_managed goes last.
+    await this.run(
+      entries.flatMap(([name, value], i) => [
+        ...(i > 0 ? [';'] : []),
+        'set-option', '-t', sessionTarget, name, value,
+      ]),
+    );
   }
 
   capturePane(target: string, lines: number): Promise<string> {
@@ -190,9 +194,14 @@ export class TmuxClient {
   }
 
   async newGroupedSession(o: { groupTarget: string; name: string }): Promise<string> {
-    const id = await this.runId(['new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name]);
-    await this.setOption({ scope: 'session', target: id, name: '@atm_view', value: '1' });
-    return id;
+    // Single invocation so the view is never visible untagged. The id doesn't exist yet inside the
+    // chain, so the tag targets the new session by its name (tmux prefers exact matches; '=name' failed on 3.2a).
+    // Callers pass sanitized names.
+    return this.runId([
+      'new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name,
+      ';',
+      'set-option', '-t', `${o.name}:`, '@atm_view', '1',
+    ]);
   }
 
   async snapshot(): Promise<TmuxSnapshot> {

@@ -92,9 +92,10 @@ describe('TmuxClient operations', () => {
   it('respawns a dead pane', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
-      const wid = await c.newWindow({ target: sid, cwd, command: ['sh', '-c', 'sleep 0.3; exit 3'], detached: true });
+      // Set before the short-lived command starts so it can't exit (and vanish) first.
+      await c.run(['set-option', '-w', '-g', 'remain-on-exit', 'on']);
+      const wid = await c.newWindow({ target: sid, cwd, command: ['sh', '-c', 'exit 3'], detached: true });
       const pane = (await c.snapshot()).panes.find((p) => p.windowId === wid)!;
-      await c.setOption({ scope: 'pane', target: pane.id, name: 'remain-on-exit', value: 'on' });
       await waitFor(async () => (await c.snapshot()).panes.find((p) => p.id === pane.id)?.dead === true);
       await c.respawnPane(pane.id, ['sh', '-c', 'sleep 30']);
       expect((await c.snapshot()).panes.find((p) => p.id === pane.id)?.dead).toBe(false);
