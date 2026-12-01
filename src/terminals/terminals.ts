@@ -149,7 +149,8 @@ export class TerminalManager implements vscode.Disposable {
   }
 
   private updateFocus(): void {
-    this.setFocusedKey(this.visibleSessionId() !== null);
+    const active = vscode.window.activeTerminal;
+    this.setFocusedKey(active !== undefined && this.entries.has(active));
     const watched = this.watchedSessionId();
     if (watched !== null && watched !== this.lastWatched) this.focusEmitter.fire(watched);
     this.lastWatched = watched;
