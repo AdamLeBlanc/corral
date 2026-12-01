@@ -11,16 +11,21 @@ export interface RemovalPlan {
   force: boolean;
   /** Branch to delete after the worktree is gone; undefined keeps the branch. */
   deleteBranch?: string;
-  /** Registry ids to drop once the worktree is gone (deduplicated by the caller). */
+  /** Registry ids to drop once the worktree is gone. Removing an entry is idempotent, so repeats are harmless. */
   registryIds: string[];
+}
+
+export interface RemovalResult {
+  /** Set when the branch step failed. The worktree and registry entries are already gone. */
+  branchError?: unknown;
 }
 
 /**
  * Removes the worktree first; if that throws, nothing else has changed. Then deletes
- * the branch if requested, remembering a failure. Then drops every registry and status
- * entry, so a failed branch step cannot orphan them. Rethrows the branch failure last.
+ * the branch if requested, returning a failure rather than throwing it, so the caller
+ * can still finish killing the session. Then drops every registry and status entry.
  */
-export async function runWorktreeRemoval(deps: RemovalDeps, plan: RemovalPlan): Promise<void> {
+export async function runWorktreeRemoval(deps: RemovalDeps, plan: RemovalPlan): Promise<RemovalResult> {
   await deps.removeWorktree(plan.repo, plan.path, { force: plan.force });
 
   let branchError: unknown;
@@ -37,5 +42,5 @@ export async function runWorktreeRemoval(deps: RemovalDeps, plan: RemovalPlan): 
     await deps.removeStatus(id);
   }
 
-  if (branchError !== undefined) throw branchError;
+  return branchError === undefined ? {} : { branchError };
 }

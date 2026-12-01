@@ -48,13 +48,15 @@ describe('runWorktreeRemoval', () => {
     expect(d.removeStatus).not.toHaveBeenCalled();
   });
 
-  it('still drops registry and status entries when the branch deletion fails, then rethrows', async () => {
+  it('still drops registry and status entries when the branch deletion fails, and returns the branch error', async () => {
+    const failure = new Error('branch not found');
     const d = fakeDeps({
       deleteBranch: vi.fn(async () => {
-        throw new Error('branch not found');
+        throw failure;
       }),
     });
-    await expect(runWorktreeRemoval(d, plan)).rejects.toThrow('branch not found');
+    const result = await runWorktreeRemoval(d, plan);
+    expect(result.branchError).toBe(failure);
     expect(d.calls).toEqual(['worktree', 'registry:a', 'status:a', 'registry:b', 'status:b']);
   });
 

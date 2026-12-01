@@ -7,7 +7,7 @@ import type { WorktreesNode } from '../model/worktreesTree';
 import type { Services } from '../services/services';
 import { cleanupOptions } from './cleanupPlan';
 import { confirmKill, resolveSession } from './tmuxControls';
-import { runWorktreeRemoval } from './worktreeRemoval';
+import { runWorktreeRemoval, type RemovalResult } from './worktreeRemoval';
 
 const KEEP = 'Keep worktree';
 const REMOVE = 'Remove worktree';
@@ -38,10 +38,10 @@ async function askRemoval(message: string, warning: string | null, allowKeep: bo
   return allowKeep ? 'keep' : undefined; // dismissing the kill dialog keeps the worktree
 }
 
-async function removeWorktreeFor(sv: Services, w: WorktreeView, choice: Choice, warned: boolean): Promise<void> {
-  if (choice === 'keep') return;
+async function removeWorktreeFor(sv: Services, w: WorktreeView, choice: Choice, warned: boolean): Promise<RemovalResult> {
+  if (choice === 'keep') return {};
   const branch = w.worktree.branch;
-  await runWorktreeRemoval(
+  return runWorktreeRemoval(
     {
       removeWorktree: (repo, path, o) => removeWorktree(repo, path, o),
       deleteBranch: (repo, b) => runGit(repo, ['branch', '-D', b]).then(() => undefined),
@@ -94,13 +94,16 @@ async function killSessionCommand(sv: Services, node: SessionsNode | undefined):
   }
 
   // Worktree first: if its removal fails, the session is still alive and nothing is orphaned.
-  if (wv) await removeWorktreeFor(sv, wv, choice, warned);
+  // A failed worktree removal throws before anything is killed: the session is still alive and nothing is orphaned.
+  // A failed branch deletion is reported only after the session is killed: the worktree is gone, so the session must go.
+  const { branchError } = wv ? await removeWorktreeFor(sv, wv, choice, warned) : {};
   await killViewSessions(sv, name);
   await sv.tmux.killSession(s.session.id);
   if (tags) {
     await sv.registry.remove(tags.id); // no-op if removeWorktreeFor already dropped it
     await sv.status.remove(tags.id);
   }
+  if (branchError !== undefined) throw branchError;
 }
 
 async function removeWorktreeCommand(sv: Services, node: WorktreesNode | undefined): Promise<void> {
@@ -122,7 +125,8 @@ async function removeWorktreeCommand(sv: Services, node: WorktreesNode | undefin
   const warning = w.worktree.prunable ? null : opts.warning;
   const choice = await askRemoval(`Remove worktree ${w.worktree.branch ?? w.worktree.path}?`, warning, false);
   if (!choice) return;
-  await removeWorktreeFor(sv, w, choice, warning !== null);
+  const { branchError } = await removeWorktreeFor(sv, w, choice, warning !== null);
+  if (branchError !== undefined) throw branchError;
 }
 
 export function registerCleanup(sv: Services): vscode.Disposable[] {
