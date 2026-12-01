@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { PANE_FORMAT, SESSION_FORMAT, WINDOW_FORMAT, parsePanes, parseSessions, parseWindows } from './format';
-import type { AtmTags, TmuxSnapshot } from './types';
+import type { CorralTags, TmuxSnapshot } from './types';
 
 export type OptionScope = 'server' | 'global' | 'session' | 'window' | 'pane';
 
@@ -166,7 +166,7 @@ export class TmuxClient {
     await this.run(['set-hook', '-t', sessionTarget, hookName, command]);
   }
 
-  async setTags(sessionTarget: string, tags: AtmTags): Promise<void> {
+  async setTags(sessionTarget: string, tags: CorralTags): Promise<void> {
     const entries: Array<[string, string]> = [
       ['@corral_id', tags.id],
       ['@corral_provider', tags.provider],

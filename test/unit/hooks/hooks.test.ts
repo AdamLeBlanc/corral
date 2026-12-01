@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isGenerated } from '../../../.claude/hooks/block-generated.mjs';
@@ -44,5 +46,24 @@ describe('test-on-stop hook', () => {
   it('runs when src or test changed', () => {
     expect(shouldRun({}, ['test/unit/x.test.ts'])).toBe(true);
     expect(shouldRun({}, ['docs/a.md', 'src/extension.ts'])).toBe(true);
+  });
+});
+
+describe('npm missing from PATH', () => {
+  it('typecheck hook skips with one stderr line and exits 0 when node is on PATH but npm is not', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'corral-hooks-'));
+    try {
+      symlinkSync(process.execPath, join(bin, 'node'));
+      const r = spawnSync(process.execPath, [join(root, '.claude/hooks/typecheck-on-edit.mjs')], {
+        input: JSON.stringify({ tool_input: { file_path: join(root, 'src/extension.ts') }, cwd: root }),
+        encoding: 'utf8',
+        env: { PATH: bin, CLAUDE_PROJECT_DIR: root },
+      });
+      expect(r.status).toBe(0);
+      expect(r.stderr).toContain('could not run npm');
+      expect(r.stderr.trim().split('\n')).toHaveLength(1);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 });

@@ -6,7 +6,7 @@ The first public release, now called **Corral**. Round up your coding agents.
 
 - Renamed to Corral: settings and commands are `corral.*`, the repo config file is `.corral.json`, tmux tags are `@corral_*`, the session environment uses `CORRAL_ID` and `CORRAL_STATE_DIR`, and the state directory is `$XDG_STATE_HOME/corral` (default `~/.local/state/corral`).
 - New logo and icons: a cowboy hat on a terminal prompt.
-- Published to the VS Code Marketplace and Open VSX, with a `.vsix` on GitHub Releases. Odd minor versions (like 0.1.x) are pre-releases.
+- Will be published to the VS Code Marketplace and Open VSX, with a `.vsix` on GitHub Releases. Odd minor versions (like 0.1.x) are pre-releases.
 
 Everything from 0.0.1, the first private build:
 

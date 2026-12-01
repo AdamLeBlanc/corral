@@ -4,3 +4,4 @@ node_modules/
 dist/
 *.vsix
 .claude/settings.local.json
+docs/superpowers/

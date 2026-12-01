@@ -1,4 +1,4 @@
-export interface AtmTags {
+export interface CorralTags {
   id: string;
   provider: string;
   worktree: string;
@@ -15,7 +15,7 @@ export interface TmuxSession {
   path: string;
   attached: number;
   activity: number;
-  tags: AtmTags | null;
+  tags: CorralTags | null;
   isView: boolean;
 }
 

@@ -12,7 +12,7 @@ function walk(dir: string): string[] {
   });
 }
 
-/** README, CONTRIBUTING and docs/*.md (not docs/superpowers/**). */
+/** README, CONTRIBUTING and the top-level docs/*.md. */
 function linkedDocs(): string[] {
   const docs = readdirSync(join(root, 'docs'))
     .filter((n) => n.endsWith('.md'))

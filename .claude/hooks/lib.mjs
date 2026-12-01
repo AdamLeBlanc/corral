@@ -53,7 +53,11 @@ export function nodeOk(cwd) {
   return false;
 }
 
-/** Runs an npm script in cwd and returns its combined output with ANSI colours stripped. */
+/**
+ * Runs an npm script in cwd and returns its combined output with ANSI colours stripped.
+ * When npm itself can't be started (not on PATH), prints one stderr line and reports a skip
+ * (ok: true, skipped: true): a missing toolchain is not a test or typecheck failure.
+ */
 export function runNpm(cwd, script) {
   const r = spawnSync('npm', ['run', '--silent', script], {
     cwd,
@@ -61,8 +65,13 @@ export function runNpm(cwd, script) {
     env: { ...process.env, CI: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
     maxBuffer: 64 * 1024 * 1024,
   });
+  // ENOBUFS means npm ran but printed more than maxBuffer: that's still a real run, not a skip.
+  if (r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code !== 'ENOBUFS') {
+    process.stderr.write(`corral hooks: could not run npm (${r.error.message}); skipping \`npm run ${script}\`.\n`);
+    return { ok: true, skipped: true, output: '' };
+  }
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
-  return { ok: !r.error && r.status === 0, output: r.error ? String(r.error) : output };
+  return { ok: !r.error && r.status === 0, skipped: false, output: r.error ? `${String(r.error)}\n${output}` : output };
 }
 
 /** The last n non-empty-trailing lines of text. */

@@ -11,8 +11,10 @@
 </p>
 
 <p align="center">
+  <!-- Store badges: put these back when the publisher exists (see docs/releasing.md).
   <a href="https://marketplace.visualstudio.com/items?itemName=your-publisher-id.corral"><img src="https://img.shields.io/visual-studio-marketplace/v/your-publisher-id.corral?label=Marketplace" alt="VS Code Marketplace version"></a>
   <a href="https://open-vsx.org/extension/your-publisher-id/corral"><img src="https://img.shields.io/open-vsx/v/your-publisher-id/corral?label=Open%20VSX" alt="Open VSX version"></a>
+  -->
   <a href="https://github.com/AdamLeBlanc/corral/actions/workflows/ci.yml"><img src="https://github.com/AdamLeBlanc/corral/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -31,20 +33,25 @@
 
 ## 🐎 Saddle up
 
-Pick your trail:
+Pick your trail. Two work today:
 
 | Where | How |
 | --- | --- |
-| **VS Code Marketplace** | Search **Corral** in the Extensions view, or visit the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=your-publisher-id.corral). |
-| **Open VSX** (Cursor, VSCodium, Windsurf…) | Search **Corral** in your editor's Extensions view, or visit the [Open VSX page](https://open-vsx.org/extension/your-publisher-id/corral). |
-| **By hand** (`.vsix`) | Download `corral-x.y.z.vsix` from [GitHub Releases](https://github.com/AdamLeBlanc/corral/releases), then run `code --install-extension corral-x.y.z.vsix`. |
+| **Nightly build** (`.vsix`) | Download the `.vsix` from the rolling [`nightly` GitHub release](https://github.com/AdamLeBlanc/corral/releases/tag/nightly), then run `code --install-extension <file>.vsix`. Nightlies never go to the stores. |
+| **From source** | Clone it and build it yourself: see [Build it yourself](#-build-it-yourself). |
 
-**Early days, partner: the first versions are pre-releases.**
+**Comin' soon: the stores.** Corral isn't on the VS Code Marketplace or Open VSX yet, and there's no tagged release on GitHub Releases yet. Once the first release ships, these trails open up:
+
+| Where | How |
+| --- | --- |
+| **VS Code Marketplace** (not live yet) | Search **Corral** in the Extensions view, or visit the Marketplace page. |
+| **Open VSX** (Cursor, VSCodium, Windsurf…, not live yet) | Search **Corral** in your editor's Extensions view, or visit the Open VSX page. |
+| **By hand** (`.vsix`, not live yet) | Download `corral-x.y.z.vsix` from [GitHub Releases](https://github.com/AdamLeBlanc/corral/releases), then run `code --install-extension corral-x.y.z.vsix`. |
+
+The first versions will be pre-releases. Once Corral is in the stores:
 
 - In your editor's Extensions view, open Corral and click **Install Pre-Release**.
 - Already installed? Open Corral in the Extensions view and click **Switch to Pre-Release Version**.
-
-**Want it fresh off the trail?** Nightly builds live on the rolling [`nightly` GitHub release](https://github.com/AdamLeBlanc/corral/releases/tag/nightly). Download the `.vsix` and install it with `code --install-extension`. Nightlies never go to the stores.
 
 ## 🧰 What you need
 

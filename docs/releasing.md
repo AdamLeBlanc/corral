@@ -68,7 +68,9 @@ If a secret is missing, that store's job fails with `Missing secret VSCE_PAT` (o
 git grep -n your-publisher-id
 ```
 
-Leave these alone: `scripts/release/release.mjs` and `test/unit/release/` hold the placeholder on purpose (publishing is refused while it's still in `package.json`), and this doc and the design notes under `docs/superpowers/` only mention it. Then run `npm test` to check nothing else depended on the old value.
+Leave these alone: `scripts/release/release.mjs` and `test/unit/release/` hold the placeholder on purpose (publishing is refused while it's still in `package.json`), and this doc only mentions it. Then run `npm test` to check nothing else depended on the old value.
+
+In the same commit, switch the README's store routes back to live: uncomment the Marketplace and Open VSX badges at the top of `README.md` (they sit in an HTML comment until the publisher exists), and in **Saddle up** move the store trails out of "Comin' soon", drop the "not live yet" notes, and link the Marketplace and Open VSX pages again (`https://marketplace.visualstudio.com/items?itemName=<publisher>.corral` and `https://open-vsx.org/extension/<publisher>/corral`). After the first release is published, drop the "no tagged release yet" note too.
 
 ## Cutting a release
 

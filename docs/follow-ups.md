@@ -7,13 +7,13 @@ The per-task and final reviews found these minor issues and deliberately deferre
 - **Leftover view sessions.** Grouped `-view-N` sessions survive a window reload, because transient terminals never fire close. Fix: on activation, kill `@corral_view` sessions with `session_attached == 0`.
 - **Branch deletion after removal.** "Remove worktree and delete branch" uses `git branch -d`, which fails on an unmerged branch after the user has already accepted the unpushed warning. Use `-D` in that case. Also consider removing the worktree before killing the session and dropping the registry entry, so a failed removal doesn't leave an orphan.
 - **Pin menu.** Pinning is offered for unmanaged sessions only. A managed session from another repo can't be pinned.
+- **tmux without a UTF-8 locale.** When tmux runs without a UTF-8 locale (for example `LANG=C`), it escapes the U+001F field separator Corral uses in its tmux format strings, so parsing tmux output breaks (17 integration tests fail with `LANG=C`). Fix: use a printable separator, or force a UTF-8 locale (or `tmux -u`) when invoking tmux. (`src/tmux/`)
 
 ## Verify in the manual pass (`docs/manual-test.md`)
 - ~~Fallback `waitingPatterns` match real prompts.~~ Verified 2026-12-01: Codex's old patterns matched nothing and were replaced; Claude gained the folder-trust prompt.
 - ~~`claude --resume <unknown-id>` exits non-zero.~~ Verified: interactive mode exits 1. Still open: the fresh fallback with `--session-id <corral_id>` when the id is already in use.
 - ~~Claude's 60 s reminder carries `notification_type: "idle_prompt"`.~~ Verified (permission prompts carry `permission_prompt`).
 - Interrupting a Claude permission prompt with Esc fires no Stop hook, so the session stays `needs-attention` until the next prompt. Acceptable (Claude is asking what to do instead), but note it.
-- The activity-bar icon `$(server-process)` renders. If it doesn't, ship an SVG.
 
 ## Polish / low risk
 - **tmux layer:**
@@ -71,6 +71,3 @@ The per-task and final reviews found these minor issues and deliberately deferre
 - **Dead code:**
   - `setupCommandArgv` is unused.
   - `TmuxClient.isServerRunning` is used only by tests.
-- **Packaging:**
-  - `"private": true` remains in package.json.
-  - The README and manual test hardcode the 0.0.1 vsix name.

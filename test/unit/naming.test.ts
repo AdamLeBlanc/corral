@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findOldNames } from '../helpers/oldNames';
@@ -26,6 +27,17 @@ describe('naming', () => {
       join(root, 'esbuild.mjs'),
     ].filter((f) => !EXCLUDED.has(f));
     expect(findOldNames(files)).toEqual([]);
+  });
+
+  it('the scanner catches Atm-prefixed type names, case-sensitively', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'corral-names-'));
+    try {
+      const file = join(dir, 'x.ts');
+      writeFileSync(file, 'let a: AtmTags;\nconst atmosphere = 1;\nconst Atmosphere = 2;\n');
+      expect(findOldNames([file])).toEqual([`${file}:1: let a: AtmTags;`]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('every corral.* context key in a when clause is set in src', () => {

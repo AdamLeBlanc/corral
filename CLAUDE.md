@@ -59,7 +59,7 @@ Node 22 is required: run `nvm use` (`.nvmrc`). vitest fails on Node 18, which ma
 - PostToolUse Edit|Write: `typecheck-on-edit.mjs` runs `npm run typecheck` after a `*.ts` edit; errors come back to you.
 - Stop: `test-on-stop.mjs` runs `npm test` when `src/` or `test/` has uncommitted changes and blocks stopping on
   failure (once: `stop_hook_active` lets the next stop through).
-- The typecheck and test hooks skip with a one-line note when the `node` on PATH is older than 22.
+- The typecheck and test hooks skip with a one-line note when the `node` on PATH is older than 22, or when `npm` can't be started.
 
 ## Skills (`.claude/skills/`)
 - `release`: pick the next valid version, update `package.json` and the CHANGELOG, commit, ask before tagging.
