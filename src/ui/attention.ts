@@ -53,7 +53,7 @@ export class AttentionUi implements vscode.Disposable {
     }
 
     const settings = this.deps.settings();
-    const plan = planAttention(m.sessions, this.seen, settings.includeUnrelated);
+    const plan = planAttention(m.sessions, this.seen, settings.includeUnrelated, m.tmuxAvailable && m.serverRunning);
     this.seen = plan.seen;
     for (const s of plan.notify) {
       if (this.isBeingWatched(s)) void this.ackAndRefresh(s);
