@@ -1,0 +1,66 @@
+name: 🐛 Bug report
+description: Something in the corral ain't right.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting, partner. The versions below help a lot.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Click + in the Sessions view
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: corral-version
+    attributes:
+      label: Corral version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version (or Cursor, VSCodium...)
+      description: From Help > About.
+    validations:
+      required: true
+  - type: input
+    id: tmux-version
+    attributes:
+      label: tmux version
+      description: Output of `tmux -V`.
+    validations:
+      required: true
+  - type: input
+    id: agent-cli
+    attributes:
+      label: Agent CLI and version
+      description: For example the output of `claude --version` or `codex --version`.
+  - type: dropdown
+    id: remote
+    attributes:
+      label: Where does Corral run?
+      options:
+        - Local Linux
+        - WSL
+        - Remote - SSH
+        - Dev container
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Anything from the Output panel or Developer Tools console. Hide personal paths.
