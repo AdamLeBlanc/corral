@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   focused: true,
   terminals: [] as unknown[],
   activeListeners: [] as Array<() => void>,
+  closeListeners: [] as Array<(t: unknown) => void>,
   contextCalls: [] as Array<[string, string, unknown]>,
 }));
 
@@ -52,7 +53,10 @@ vi.mock('vscode', () => {
         state.activeListeners.push(cb);
         return { dispose() {} };
       },
-      onDidCloseTerminal: () => ({ dispose() {} }),
+      onDidCloseTerminal: (cb: (t: unknown) => void) => {
+        state.closeListeners.push(cb);
+        return { dispose() {} };
+      },
       onDidChangeWindowState: () => ({ dispose() {} }),
       createTerminal: () => {
         const t = { name: 'tmux: x', show() {} };
@@ -83,6 +87,7 @@ describe('corral.tmuxTerminalFocused', () => {
     state.focused = true;
     state.terminals = [];
     state.activeListeners = [];
+    state.closeListeners = [];
     state.contextCalls = [];
   });
 
@@ -95,11 +100,26 @@ describe('corral.tmuxTerminalFocused', () => {
     expect(lastFocusKey()).toBe(true);
   });
 
-  it('is false when a non-Corral terminal is active', () => {
+  it('drops to false when focus moves from a Corral terminal to a non-Corral one', () => {
     const mgr = new TerminalManager(tmux, 'tmux');
-    mgr.openSession({ id: '$1', name: 'x' } as never);
+    const term = mgr.openSession({ id: '$1', name: 'x' } as never);
+    state.activeTerminal = term;
+    fireActiveTerminalChanged();
+    expect(lastFocusKey()).toBe(true);
     state.activeTerminal = { name: 'bash' };
     fireActiveTerminalChanged();
+    expect(lastFocusKey()).toBe(false);
+  });
+
+  it('drops to false when the active Corral terminal is closed without an active-terminal event', () => {
+    const mgr = new TerminalManager(tmux, 'tmux');
+    const term = mgr.openSession({ id: '$1', name: 'x' } as never);
+    state.activeTerminal = term;
+    fireActiveTerminalChanged();
+    expect(lastFocusKey()).toBe(true);
+    // VS Code closes the terminal; the active terminal is now gone and no change event fires.
+    state.activeTerminal = undefined;
+    for (const l of state.closeListeners) l(term);
     expect(lastFocusKey()).toBe(false);
   });
 

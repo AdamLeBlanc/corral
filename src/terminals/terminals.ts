@@ -162,6 +162,8 @@ export class TerminalManager implements vscode.Disposable {
     this.entries.delete(t);
     // Only grouped view sessions are ever killed; real sessions outlive their terminals.
     if (entry.viewId) void this.tmux.killSession(entry.viewId).catch(() => undefined);
+    // Closing the active terminal may not emit onDidChangeActiveTerminal, so recompute the focus key here.
+    this.updateFocus();
   }
 
   dispose(): void {
