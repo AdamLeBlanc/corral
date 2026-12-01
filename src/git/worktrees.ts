@@ -1,0 +1,122 @@
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { runGit } from './exec';
+
+export interface Worktree {
+  path: string;
+  head: string;
+  branch: string | null;
+  isMain: boolean;
+  prunable: boolean;
+}
+
+/** The main worktree root containing path, or null if path isn't in a git repo. */
+export async function repoRootOf(path: string): Promise<string | null> {
+  try {
+    const common = (await runGit(path, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    return common ? dirname(common) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listWorktrees(repo: string): Promise<Worktree[]> {
+  const out = await runGit(repo, ['worktree', 'list', '--porcelain']);
+  const result: Worktree[] = [];
+  for (const block of out.split(/\n\n+/)) {
+    if (!block.trim()) continue;
+    const wt: Worktree = { path: '', head: '', branch: null, isMain: result.length === 0, prunable: false };
+    for (const line of block.split('\n')) {
+      if (line.startsWith('worktree ')) wt.path = line.slice('worktree '.length);
+      else if (line.startsWith('HEAD ')) wt.head = line.slice('HEAD '.length);
+      else if (line.startsWith('branch ')) wt.branch = line.slice('branch '.length).replace(/^refs\/heads\//, '');
+      else if (line === 'prunable' || line.startsWith('prunable ')) wt.prunable = true;
+    }
+    if (wt.path) result.push(wt);
+  }
+  return result;
+}
+
+export function branchDirName(branch: string): string {
+  return branch.replace(/\//g, '-');
+}
+
+export function defaultWorktreePath(repo: string, branch: string, root?: string): string {
+  const name = basename(repo);
+  const dir = branchDirName(branch);
+  return root ? join(root, name, dir) : join(dirname(repo), `${name}.worktrees`, dir);
+}
+
+export async function addWorktree(
+  repo: string,
+  o: { path: string; branch: string; base?: string; existingBranch: boolean },
+): Promise<void> {
+  const args = o.existingBranch
+    ? ['worktree', 'add', o.path, o.branch]
+    : ['worktree', 'add', '-b', o.branch, o.path, ...(o.base ? [o.base] : [])];
+  await runGit(repo, args);
+}
+
+export async function removeWorktree(
+  repo: string,
+  path: string,
+  o: { force: boolean; deleteBranch?: string },
+): Promise<void> {
+  if (existsSync(path)) await runGit(repo, ['worktree', 'remove', ...(o.force ? ['--force'] : []), path]);
+  else await runGit(repo, ['worktree', 'prune']);
+  if (o.deleteBranch) await runGit(repo, ['branch', o.force ? '-D' : '-d', o.deleteBranch]);
+}
+
+async function refExists(repo: string, ref: string): Promise<boolean> {
+  try {
+    await runGit(repo, ['rev-parse', '--verify', '--quiet', ref]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Diff base: origin/HEAD target, else main, else master, else the main worktree's HEAD. */
+export async function defaultBranch(repo: string): Promise<string> {
+  try {
+    const ref = (await runGit(repo, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).trim();
+    if (ref) return ref;
+  } catch {
+    // no origin/HEAD
+  }
+  for (const name of ['main', 'master']) {
+    if (await refExists(repo, `refs/heads/${name}`)) return name;
+  }
+  return 'HEAD';
+}
+
+export async function currentBranch(path: string): Promise<string | null> {
+  try {
+    return (await runGit(path, ['symbolic-ref', '--short', '-q', 'HEAD'])).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listBranches(repo: string): Promise<string[]> {
+  const out = await runGit(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
+  return out.split('\n').filter(Boolean);
+}
+
+export async function worktreeSafety(path: string, base: string): Promise<{ dirty: number; unpushed: number }> {
+  if (!existsSync(path)) return { dirty: 0, unpushed: 0 };
+  const dirty = (await runGit(path, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
+  let upstream: string | null = null;
+  try {
+    upstream = (await runGit(path, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])).trim();
+  } catch {
+    // no upstream configured
+  }
+  let unpushed = 0;
+  try {
+    unpushed = Number((await runGit(path, ['rev-list', '--count', `${upstream ?? base}..HEAD`])).trim()) || 0;
+  } catch {
+    // unresolvable base: nothing to compare against
+  }
+  return { dirty, unpushed };
+}

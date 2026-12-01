@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { aheadBehind, changedFiles, listTrackedAndUntracked, showFileAtRef } from '../../../src/git/changes';
+import { addWorktree, defaultWorktreePath } from '../../../src/git/worktrees';
+import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
+
+afterEach(cleanupRepos);
+
+async function setup(): Promise<string> {
+  const repo = await makeRepo();
+  const wt = defaultWorktreePath(repo, 'feat/c');
+  await addWorktree(repo, { path: wt, branch: 'feat/c', base: 'main', existingBranch: false });
+  await writeIn(wt, 'committed.txt', 'c\n');
+  await git(wt, 'add', '.');
+  await git(wt, 'commit', '-q', '-m', 'c');
+  await writeIn(wt, 'a.txt', 'changed\n');
+  await writeIn(wt, 'untracked.txt', 'u\n');
+  return wt;
+}
+
+describe('changes', () => {
+  it('lists branch and uncommitted changes', async () => {
+    const wt = await setup();
+    const branch = await changedFiles(wt, { mode: 'branch', base: 'main' });
+    const kinds = Object.fromEntries(branch.files.map((f) => [f.path, f.kind]));
+    expect(kinds).toEqual({ 'a.txt': 'M', 'committed.txt': 'A', 'untracked.txt': 'U' });
+
+    const unc = await changedFiles(wt, { mode: 'uncommitted', base: 'main' });
+    expect(Object.fromEntries(unc.files.map((f) => [f.path, f.kind]))).toEqual({ 'a.txt': 'M', 'untracked.txt': 'U' });
+    expect(unc.leftRef).toBe('HEAD');
+
+    expect(await showFileAtRef(wt, branch.leftRef, 'a.txt')).toBe('original\n');
+    expect(await showFileAtRef(wt, branch.leftRef, 'untracked.txt')).toBe('');
+    expect(await aheadBehind(wt, 'main')).toEqual({ ahead: 1, behind: 0 });
+    expect((await listTrackedAndUntracked(wt)).sort()).toEqual(['a.txt', 'committed.txt', 'untracked.txt']);
+  });
+
+  it('reports renames', async () => {
+    const wt = await setup();
+    await git(wt, 'mv', 'committed.txt', 'moved.txt');
+    const { files } = await changedFiles(wt, { mode: 'uncommitted', base: 'main' });
+    expect(files).toContainEqual({ path: 'moved.txt', kind: 'R', oldPath: 'committed.txt' });
+  });
+});

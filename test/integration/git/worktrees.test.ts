@@ -1,0 +1,74 @@
+import { rm } from 'node:fs/promises';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  addWorktree,
+  branchDirName,
+  currentBranch,
+  defaultBranch,
+  defaultWorktreePath,
+  listBranches,
+  listWorktrees,
+  removeWorktree,
+  repoRootOf,
+  worktreeSafety,
+} from '../../../src/git/worktrees';
+import { changedFiles, listTrackedAndUntracked } from '../../../src/git/changes';
+import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
+
+afterEach(cleanupRepos);
+
+describe('worktrees', () => {
+  it('computes default paths', () => {
+    expect(branchDirName('feat/x/y')).toBe('feat-x-y');
+    expect(defaultWorktreePath('/w/repo dir', 'feat/x')).toBe('/w/repo dir.worktrees/feat-x');
+    expect(defaultWorktreePath('/w/repo', 'feat/x', '/roots')).toBe('/roots/repo/feat-x');
+  });
+
+  it('adds, inspects and removes a worktree', async () => {
+    const repo = await makeRepo();
+    const wt = defaultWorktreePath(repo, 'feat/x');
+    await addWorktree(repo, { path: wt, branch: 'feat/x', base: 'main', existingBranch: false });
+
+    const list = await listWorktrees(repo);
+    expect(list).toHaveLength(2);
+    expect(list[0].isMain).toBe(true);
+    expect(list[1].branch).toBe('feat/x');
+    expect(list[1].path.endsWith('.worktrees/feat-x')).toBe(true);
+    expect(list[1].prunable).toBe(false);
+    expect(await repoRootOf(wt)).toBe(repo);
+    expect(await repoRootOf('/')).toBeNull();
+    expect(await defaultBranch(repo)).toBe('main');
+    expect(await currentBranch(wt)).toBe('feat/x');
+
+    await writeIn(wt, 'new.txt', 'hi\n');
+    expect((await worktreeSafety(wt, 'main')).dirty).toBeGreaterThanOrEqual(1);
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'add');
+    expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 1 });
+
+    await removeWorktree(repo, wt, { force: true, deleteBranch: 'feat/x' });
+    expect(await listWorktrees(repo)).toHaveLength(1);
+    expect(await listBranches(repo)).not.toContain('feat/x');
+  });
+
+  it('handles a worktree whose directory was deleted', async () => {
+    const repo = await makeRepo();
+    const wt = defaultWorktreePath(repo, 'gone');
+    await addWorktree(repo, { path: wt, branch: 'gone', base: 'main', existingBranch: false });
+    await rm(wt, { recursive: true });
+    expect(await changedFiles(wt, { mode: 'branch', base: 'main' })).toEqual({ files: [], leftRef: 'HEAD' });
+    expect(await listTrackedAndUntracked(wt)).toEqual([]);
+    expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 0 });
+    expect((await listWorktrees(repo))[1].prunable).toBe(true);
+    await removeWorktree(repo, wt, { force: true, deleteBranch: 'gone' });
+    expect(await listWorktrees(repo)).toHaveLength(1);
+  });
+
+  it('attaches an existing branch', async () => {
+    const repo = await makeRepo();
+    await git(repo, 'branch', 'old');
+    const wt = defaultWorktreePath(repo, 'old');
+    await addWorktree(repo, { path: wt, branch: 'old', existingBranch: true });
+    expect((await listWorktrees(repo))[1].branch).toBe('old');
+  });
+});
