@@ -119,15 +119,24 @@ export async function createSessionWithAgentWindow(
   await applyServerDefaults(c, o.defaults);
   // A throwaway first window lets base-index/history-limit apply before the agent window exists.
   const sessionId = await c.newSession({ name: o.name, cwd: o.cwd, env: o.env, windowName: '__atm_init' });
-  const initWindowId = (await c.run(['display-message', '-p', '-t', sessionId, '#{window_id}'])).trim();
-  await applySessionDefaults(c, sessionId, o.defaults);
-  const windowId = await c.newWindow({ target: sessionId, cwd: o.cwd, command: o.agentCommand });
-  for (const w of o.defaults.filter((x) => x.scope === 'window')) {
-    await c.setOption({ scope: 'window', target: windowId, name: w.name, value: w.value, append: w.append });
+  try {
+    const initWindowId = (await c.run(['display-message', '-p', '-t', sessionId, '#{window_id}'])).trim();
+    await applySessionDefaults(c, sessionId, o.defaults);
+    // Start with a long-lived placeholder so remain-on-exit/@atm_agent are in place before the agent can exit.
+    const windowId = await c.newWindow({ target: sessionId, cwd: o.cwd, command: ['sh', '-c', 'sleep 1000000'] });
+    // The hook only covers windows created after it was installed; the agent window is set directly because
+    // the hook's effect on it isn't relied upon (and options must be in place before the respawn).
+    for (const w of o.defaults.filter((x) => x.scope === 'window')) {
+      await c.setOption({ scope: 'window', target: windowId, name: w.name, value: w.value, append: w.append });
+    }
+    await c.killWindow(initWindowId);
+    const paneId = (await c.run(['display-message', '-p', '-t', windowId, '#{pane_id}'])).trim();
+    await c.setOption({ scope: 'pane', target: paneId, name: 'remain-on-exit', value: 'on' });
+    await c.setOption({ scope: 'pane', target: paneId, name: '@atm_agent', value: '1' });
+    await c.respawnPane(paneId, o.agentCommand);
+    return { sessionId, windowId, paneId };
+  } catch (e) {
+    await c.killSession(sessionId).catch(() => undefined);
+    throw e;
   }
-  await c.killWindow(initWindowId);
-  const paneId = (await c.run(['display-message', '-p', '-t', windowId, '#{pane_id}'])).trim();
-  await c.setOption({ scope: 'pane', target: paneId, name: 'remain-on-exit', value: 'on' });
-  await c.setOption({ scope: 'pane', target: paneId, name: '@atm_agent', value: '1' });
-  return { sessionId, windowId, paneId };
 }

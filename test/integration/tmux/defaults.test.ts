@@ -10,6 +10,21 @@ const cwd = tmpdir();
 const agentCommand = ['sh', '-c', 'sleep 60'];
 
 describe('tmux defaults', () => {
+  it('keeps a dead agent pane (with status) when the agent exits immediately', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      const { paneId } = await createSessionWithAgentWindow(c, {
+        name: 'sess', cwd, env: {}, agentCommand: ['sh', '-c', 'exit 3'], defaults,
+      });
+      let pane;
+      for (let i = 0; i < 50; i++) {
+        pane = (await c.snapshot()).panes.find((p) => p.id === paneId);
+        if (pane?.dead) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(pane).toMatchObject({ dead: true, deadStatus: 3, isAgent: true });
+    }));
+
   for (const paneBase1 of [false, true]) {
     it(`creates a session with the agent window (pane-base-index 1: ${paneBase1})`, () =>
       withTmux(async (c) => {
