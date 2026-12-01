@@ -17,6 +17,7 @@ export const SESSION_FORMAT = fmt([
   '@atm_repo',
   '@atm_branch',
   '@atm_base',
+  '@atm_hooks',
   '@atm_view',
 ]);
 
@@ -60,9 +61,9 @@ export function parseSessions(out: string): TmuxSession[] {
     activity: Number(f[4]),
     tags:
       f[5] === '1'
-        ? { id: f[6], provider: f[7], worktree: f[8], repo: f[9], branch: f[10], base: f[11] }
+        ? { id: f[6], provider: f[7], worktree: f[8], repo: f[9], branch: f[10], base: f[11], ...(f[12] ? { hooks: f[12] } : {}) }
         : null,
-    isView: f[12] === '1',
+    isView: f[13] === '1',
   }));
 }
 

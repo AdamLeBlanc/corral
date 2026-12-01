@@ -43,7 +43,7 @@ export function getSettings(resource?: vscode.Uri): Settings {
     worktreeRoot: c.get<string>('worktreeRoot', '') || undefined,
     tmuxDefaults: strings(c.get<unknown>('tmuxDefaults'), DEFAULT_TMUX_LINES),
     providers: sanitizeProviders(c.get<unknown>('providers', [])),
-    remoteControl: c.get<boolean>('remoteControl', true),
+    remoteControl: c.get<boolean>('remoteControl', false),
     gpuPicker: c.get<boolean>('gpuPicker', true),
     silenceSeconds: num('attention.silenceSeconds', 20, 0),
     notify: c.get<boolean>('attention.notify', true),

@@ -666,8 +666,8 @@
         },
         "agentTmux.remoteControl": {
           "type": "boolean",
-          "default": true,
-          "description": "Launch Claude with --remote-control so the session name shows on your phone."
+          "default": false,
+          "description": "Start remote control automatically: launch Claude with --remote-control so the session can be followed from your phone. Off by default; you can still run /remote-control inside a session."
         },
         "agentTmux.gpuPicker": {
           "type": "boolean",

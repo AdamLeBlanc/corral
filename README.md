@@ -25,7 +25,7 @@ A VS Code extension that manages coding-agent sessions (Claude Code, Codex, or y
 | `agentTmux.worktreeRoot` | `""` | Parent directory for new worktrees. Empty places them next to the repository in `<repo>.worktrees`. |
 | `agentTmux.tmuxDefaults` | see below | tmux option lines applied when the extension creates sessions. |
 | `agentTmux.providers` | `[]` | Custom or overriding agent providers, merged by `id` over the built-in `claude` and `codex`. |
-| `agentTmux.remoteControl` | `true` | Launch Claude with `--remote-control <session name>` so the session shows on your phone. |
+| `agentTmux.remoteControl` | `false` | Start remote control automatically: launch Claude with `--remote-control <session name>` so the session shows on your phone. When off, run `/remote-control` in a session to start it by hand. |
 | `agentTmux.gpuPicker` | `true` | Offer GPU selection when launching sessions. |
 | `agentTmux.attention.silenceSeconds` | `20` (min 0) | Seconds of unchanged output before an agent without hook data is considered idle. |
 | `agentTmux.attention.notify` | `true` | Show a notification when an agent starts waiting on you. |
@@ -92,6 +92,8 @@ The notifier (`resources/notifier.sh`) is copied to `<stateDir>/bin/notifier.sh`
 
 Without hook data (a provider with `hooks: {"type": "none"}`, or hooks that have not fired), status falls back to the `waitingPatterns` regexes matched against the agent pane and to output silence for `agentTmux.attention.silenceSeconds`.
 
+A provider can also set `workingPatterns`, regexes for its on-screen busy line. When set, a match means working and no match means idle, with no silence timeout. Codex has one built in (`esc to interrupt`, from its `• Working (12s • esc to interrupt)` line). A Claude session launched by the extension is idle until its first hook, because its hooks report `working` on every prompt.
+
 ## State directory
 
 ```
@@ -124,7 +126,7 @@ Add entries to `agentTmux.providers`. An entry with an existing `id` (`claude`, 
 ]
 ```
 
-`hooks.type` is one of `claude-settings`, `codex-notify` or `none`. With `none`, attention relies on `waitingPatterns` and the silence timeout.
+`hooks.type` is one of `claude-settings`, `codex-notify` or `none`. With `none`, attention relies on `waitingPatterns` and either `workingPatterns` (if set) or the silence timeout.
 
 ## Custom tmux prefix
 

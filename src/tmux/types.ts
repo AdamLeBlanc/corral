@@ -5,6 +5,8 @@ export interface AtmTags {
   repo: string;
   branch: string;
   base: string;
+  /** Hook type injected at launch (a provider's hooks.type); absent for adopted or older sessions. */
+  hooks?: string;
 }
 
 export interface TmuxSession {

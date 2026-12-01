@@ -53,7 +53,7 @@ describe('createManagedSession', () => {
       const snap = await c.snapshot();
       const s = snap.sessions.find((x) => x.id === r.sessionId)!;
       expect(s.name).toBe('my-sess');
-      expect(s.tags).toMatchObject({ id: 'id-1', provider: 'fake', branch: 'main', base: 'main' });
+      expect(s.tags).toMatchObject({ id: 'id-1', provider: 'fake', branch: 'main', base: 'main', hooks: 'none' });
       const env = await c.run(['show-environment', '-t', r.sessionId]);
       expect(env).toContain('ATM_ID=id-1');
       expect(env).toContain('CUDA_VISIBLE_DEVICES=1');

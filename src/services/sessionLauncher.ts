@@ -92,6 +92,7 @@ export async function createManagedSession(
   try {
     await d.tmux.setTags(sessionId, {
       id: atmId, provider: r.provider.id, worktree: r.worktree, repo: r.repo, branch: r.branch, base: r.base,
+      hooks: r.provider.hooks.type,
     });
     const setup = r.setupCommand?.trim();
     if (r.runSetupCommand && setup) {

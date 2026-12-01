@@ -82,4 +82,13 @@ describe('wrapInLoginShell', () => {
   it('wraps argv', () => {
     expect(wrapInLoginShell(['claude', 'a b'], '/bin/bash')).toEqual(['/bin/bash', '-lc', 'exec "$@"', 'atm', 'claude', 'a b']);
   });
+  it('codex has a working pattern matching its busy line, not its idle prompt', () => {
+    const codex = BUILTIN_PROVIDERS.find((p) => p.id === 'codex')!;
+    const res = (codex.workingPatterns ?? []).map((x) => new RegExp(x));
+    expect(res.some((r) => r.test('• Working (12s • esc to interrupt)'))).toBe(true);
+    expect(res.some((r) => r.test('› Ask Codex to do anything'))).toBe(false);
+  });
+  it('sanitizeProviders keeps workingPatterns', () => {
+    expect(sanitizeProviders([{ id: 'x', workingPatterns: ['busy'] }])[0].workingPatterns).toEqual(['busy']);
+  });
 });

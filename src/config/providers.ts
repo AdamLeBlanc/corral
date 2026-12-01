@@ -11,6 +11,8 @@ export interface Provider {
   env: Record<string, string>;
   hooks: { type: HookType };
   waitingPatterns: string[];
+  /** Regexes for the agent's on-screen busy line. When set, they decide working vs idle instead of output silence. */
+  workingPatterns?: string[];
   transcript?: { type: string };
 }
 
@@ -37,6 +39,8 @@ export const BUILTIN_PROVIDERS: Provider[] = [
     env: {},
     hooks: { type: 'codex-notify' },
     waitingPatterns: ['Allow command\\?', '\\[y/n\\]', 'Approve'],
+    // Codex has no "working" hook; it shows "• Working (12s • esc to interrupt)" while busy.
+    workingPatterns: ['esc to interrupt'],
   },
 ];
 
@@ -77,7 +81,7 @@ export function sanitizeProviders(raw: unknown): Partial<Provider>[] {
     for (const k of ['id', 'label', 'command'] as const) {
       if (typeof r[k] === 'string') p[k] = r[k];
     }
-    for (const k of ['args', 'newSessionArgs', 'resumeArgs', 'remoteControlArgs', 'waitingPatterns'] as const) {
+    for (const k of ['args', 'newSessionArgs', 'resumeArgs', 'remoteControlArgs', 'waitingPatterns', 'workingPatterns'] as const) {
       if (isStrArray(r[k])) p[k] = r[k];
     }
     const env = r.env;

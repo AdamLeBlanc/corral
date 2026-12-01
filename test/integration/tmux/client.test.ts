@@ -62,7 +62,7 @@ describe('TmuxClient operations', () => {
   it('sets tags readable through the snapshot', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
-      const tags: AtmTags = { id: 'u1', provider: 'claude', worktree: '/w/t', repo: '/w/r', branch: 'feat/x', base: 'main' };
+      const tags: AtmTags = { id: 'u1', provider: 'claude', worktree: '/w/t', repo: '/w/r', branch: 'feat/x', base: 'main', hooks: 'claude-settings' };
       await c.setTags(sid, tags);
       const s = (await c.snapshot()).sessions.find((x) => x.id === sid)!;
       expect(s.tags).toEqual(tags);

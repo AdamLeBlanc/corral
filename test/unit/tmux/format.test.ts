@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SEP, parsePanes, parseSessions, parseWindows } from '../../../src/tmux/format';
 
-const sessionLine = (managed: string, view = '') =>
-  ['$3', 'my.repo:feat x', '/tmp/a b', '1', '1733000000', managed, 'uuid-1', 'claude', '/w', '/r', 'feat/x', 'main', view].join(SEP);
+const sessionLine = (managed: string, view = '', hooks = '') =>
+  ['$3', 'my.repo:feat x', '/tmp/a b', '1', '1733000000', managed, 'uuid-1', 'claude', '/w', '/r', 'feat/x', 'main', hooks, view].join(SEP);
 
 describe('parseSessions', () => {
   it('parses a managed session with tags', () => {
@@ -17,6 +17,10 @@ describe('parseSessions', () => {
         tags: { id: 'uuid-1', provider: 'claude', worktree: '/w', repo: '/r', branch: 'feat/x', base: 'main' },
       },
     ]);
+  });
+
+  it('parses the hooks tag', () => {
+    expect(parseSessions(sessionLine('1', '', 'claude-settings'))[0].tags?.hooks).toBe('claude-settings');
   });
 
   it('gives null tags when not managed', () => {

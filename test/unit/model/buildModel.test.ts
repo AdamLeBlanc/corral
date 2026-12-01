@@ -163,6 +163,15 @@ describe('status across reloads and output changes (R14)', () => {
     expect([back.status, back.statusSince, back.waiting]).toEqual(['idle', HOOK_TS, false]);
   });
 
+  it('(d) a launched Claude session with hooks is idle, not waiting, until its first hook', () => {
+    const fallback = new FallbackTracker();
+    const signal = fallback.observe('id1', { capture: 'hint 1', bell: false, now: NOW, activityMs: NOW - 1000, patterns: [] });
+    const s = managed(1, REPO);
+    s.tags!.hooks = 'claude-settings';
+    const m = buildAppModel(inputs({ sessions: [s], panes: [pane(1, '$1')], fallback: new Map([['id1', signal]]), now: NOW }));
+    expect([m.sessions[0].status, m.sessions[0].waiting]).toEqual(['idle', false]);
+  });
+
   it('(c) a hook-less session keeps the same since across reloads and is not re-notified', () => {
     const activityMs = NOW - 5 * MIN;
     const first = run({ fallback: new FallbackTracker(), tracker: new StatusTracker(), now: NOW, capture: '> ', activityMs }).sessions;

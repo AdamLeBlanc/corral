@@ -22,9 +22,9 @@ export interface GatherDeps {
 
 const FALLBACK_CAPTURE_LINES = 40;
 
-function compile(p: Provider | undefined, onBad?: GatherDeps['onBadPattern']): RegExp[] {
+function compile(p: Provider | undefined, sources: string[] | undefined, onBad?: GatherDeps['onBadPattern']): RegExp[] {
   const out: RegExp[] = [];
-  for (const src of p?.waitingPatterns ?? []) {
+  for (const src of sources ?? []) {
     try {
       out.push(new RegExp(src));
     } catch {
@@ -72,7 +72,12 @@ export async function gatherModelInputs(d: GatherDeps): Promise<GatheredInputs> 
       const win = snapshot.windows.find((w) => w.id === agentPane.windowId);
       const bell = !!win?.bell;
       const activityMs = win ? win.activity * 1000 : undefined;
-      fallback.set(tags.id, d.fallback.observe(tags.id, { capture, bell, now, activityMs, patterns: compile(providers.get(tags.provider), d.onBadPattern) }));
+      const provider = providers.get(tags.provider);
+      fallback.set(tags.id, d.fallback.observe(tags.id, {
+        capture, bell, now, activityMs,
+        patterns: compile(provider, provider?.waitingPatterns, d.onBadPattern),
+        workingPatterns: compile(provider, provider?.workingPatterns, d.onBadPattern),
+      }));
     }),
   );
 

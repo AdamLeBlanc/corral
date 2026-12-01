@@ -40,10 +40,11 @@ export function buildAppModel(i: ModelInputs): AppModel {
       if (id !== undefined) {
         const hook = i.hooks.get(id) ?? null;
         const fallback = i.fallback.get(id) ?? null;
+        const hooksReportWorking = session.tags?.hooks === 'claude-settings';
         status = agentPane
-          ? resolveStatus({ hook, fallback, agentPaneDead: agentPane.dead, now: i.now, silenceMs: i.silenceMs })
+          ? resolveStatus({ hook, fallback, agentPaneDead: agentPane.dead, now: i.now, silenceMs: i.silenceMs, hooksReportWorking })
           : 'exited';
-        statusSince = i.statusTracker.update(id, status, i.now, sinceHint({ status, hook, fallback, silenceMs: i.silenceMs })).since;
+        statusSince = i.statusTracker.update(id, status, i.now, sinceHint({ status, hook, fallback, silenceMs: i.silenceMs, hooksReportWorking })).since;
         waiting = isWaiting(status, statusSince, i.acks.get(id) ?? null);
       }
       return {

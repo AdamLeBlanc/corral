@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FallbackTracker, StatusTracker, isWaiting, resolveStatus } from '../../../src/model/status';
+import { FallbackTracker, StatusTracker, isWaiting, resolveStatus, sinceHint } from '../../../src/model/status';
 import type { StatusRecord } from '../../../src/model/types';
 
 const hook = (status: StatusRecord['status'], ts: number): StatusRecord => ({ status, provider: 'claude', ts, source: 'hook' });
@@ -24,6 +24,28 @@ describe('resolveStatus', () => {
     // The override expires after silenceMs without further change: back to the hook status.
     expect(resolveStatus({ ...base, hook: hook('idle', 1000), fallback: f(4000) })).toBe('idle');
     expect(resolveStatus({ ...base, hook: hook('idle', 1000), fallback: f(80000) })).toBe('idle');
+  });
+  it('a session whose hooks report working is idle until its first hook, whatever its output', () => {
+    const f = (o = {}) => ({ matchedWaiting: false, bell: false, lastChange: 99000, ...o });
+    expect(resolveStatus({ ...base, hook: null, fallback: f(), hooksReportWorking: true })).toBe('idle');
+    expect(resolveStatus({ ...base, hook: null, fallback: f({ matchedWaiting: true }), hooksReportWorking: true })).toBe('needs-attention');
+    expect(resolveStatus({ ...base, hook: null, fallback: f(), hooksReportWorking: false })).toBe('working');
+    // Never prompted: idle, but not waiting on the user (since 0 predates any ack, including none).
+    const since = sinceHint({ status: 'idle', hook: null, fallback: f(), silenceMs: 20000, hooksReportWorking: true });
+    expect(since).toBe(0);
+    expect(isWaiting('idle', since!, null)).toBe(false);
+  });
+  it('with working patterns, status follows the working line instead of output changes', () => {
+    const f = (matchedWorking: boolean, o = {}) => ({ matchedWaiting: false, bell: false, lastChange: 99000, matchedWorking, ...o });
+    expect(resolveStatus({ ...base, hook: null, fallback: f(false) })).toBe('idle');
+    expect(resolveStatus({ ...base, hook: null, fallback: f(true, { lastChange: 0 }) })).toBe('working');
+    // After a finished turn (idle hook), a fresh prompt shows the working line again.
+    expect(resolveStatus({ ...base, hook: hook('idle', 1000), fallback: f(true) })).toBe('working');
+    expect(resolveStatus({ ...base, hook: hook('idle', 1000), fallback: f(false) })).toBe('idle');
+    expect(resolveStatus({ ...base, hook: null, fallback: f(true, { matchedWaiting: true }) })).toBe('needs-attention');
+    // Never prompted: idle but not waiting.
+    const since = sinceHint({ status: 'idle', hook: null, fallback: f(false), silenceMs: 20000 });
+    expect(isWaiting('idle', since!, null)).toBe(false);
   });
   it('hook only returns hook status', () => {
     expect(resolveStatus({ ...base, hook: hook('idle', 1000), fallback: null })).toBe('idle');
@@ -55,6 +77,13 @@ describe('FallbackTracker', () => {
     t.observe('k', { capture: 'hello\n> ', bell: false, now: 10, activityMs: 1, patterns: pats });
     expect(t.observe('k', { capture: 'hello  \n>\n\n   \n', bell: false, now: 20, patterns: pats }).lastChange).toBe(1);
     expect(t.observe('k', { capture: 'hello\n> draft', bell: false, now: 30, patterns: pats }).lastChange).toBe(30);
+  });
+  it('reports matchedWorking only when working patterns are given', () => {
+    const t = new FallbackTracker();
+    const working = [/esc to interrupt/];
+    expect(t.observe('a', { capture: '• Working (3s • esc to interrupt)\n› Ask', bell: false, now: 1, patterns: pats, workingPatterns: working }).matchedWorking).toBe(true);
+    expect(t.observe('b', { capture: '› Ask Codex', bell: false, now: 1, patterns: pats, workingPatterns: working }).matchedWorking).toBe(false);
+    expect(t.observe('c', { capture: 'esc to interrupt', bell: false, now: 1, patterns: pats }).matchedWorking).toBeUndefined();
   });
   it('matches only within the last 15 non-empty lines', () => {
     const t = new FallbackTracker();

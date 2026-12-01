@@ -174,6 +174,7 @@ export class TmuxClient {
       ['@atm_repo', tags.repo],
       ['@atm_branch', tags.branch],
       ['@atm_base', tags.base],
+      ...(tags.hooks ? [['@atm_hooks', tags.hooks] as [string, string]] : []),
       ['@atm_managed', '1'],
     ];
     // One invocation so a concurrent snapshot never sees a half-tagged session; @atm_managed goes last.
