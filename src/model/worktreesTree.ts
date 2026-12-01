@@ -96,3 +96,39 @@ function sortTree(n: FileTreeNode): void {
   n.children = new Map(entries.map((e) => [e.name, e]));
   entries.forEach(sortTree);
 }
+
+/** One entry of a folder read from disk; relPath is POSIX, relative to the worktree. */
+export interface DirEntry {
+  name: string;
+  relPath: string;
+  isDir: boolean;
+}
+
+/** Folders first, then files, each by name. */
+export function sortEntries(entries: DirEntry[]): DirEntry[] {
+  return [...entries].sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
+}
+
+/**
+ * `git ls-files --others --ignored --directory` output as a set of relPaths. git also prints a folder that
+ * merely contains ignored files (`src/` then `src/debug.log`); only a `dir/` with nothing listed under it
+ * is itself ignored.
+ */
+export function ignoredSet(lines: string[]): Set<string> {
+  // Sorted, every line under `dir/` sits right after it, so one look ahead is enough.
+  const sorted = [...new Set(lines)].sort();
+  const set = new Set<string>();
+  sorted.forEach((l, i) => {
+    if (!l.endsWith('/')) set.add(l);
+    else if (!sorted[i + 1]?.startsWith(l)) set.add(l.slice(0, -1));
+  });
+  return set;
+}
+
+/** True if relPath or one of its ancestor folders is in the set. */
+export function isIgnored(relPath: string, set: Set<string>): boolean {
+  for (let i = relPath.indexOf('/'); i >= 0; i = relPath.indexOf('/', i + 1)) {
+    if (set.has(relPath.slice(0, i))) return true;
+  }
+  return set.has(relPath);
+}
