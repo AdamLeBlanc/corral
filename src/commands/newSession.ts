@@ -4,7 +4,10 @@ import { BUILTIN_PROVIDERS, mergeProviders, type Provider } from '../config/prov
 import { loadRepoConfig } from '../config/repoConfig';
 import { listGpus } from '../env/gpu';
 import { GitError, runGit } from '../git/exec';
-import { addWorktree, currentBranch, defaultBranch, defaultWorktreePath, listBranches } from '../git/worktrees';
+import {
+  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchRemotes, listBranches, listRemoteBranches,
+  type RemoteRef,
+} from '../git/worktrees';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
 import { launcherDeps } from '../services/launcherDeps';
@@ -27,6 +30,8 @@ interface Target {
   base: string;
   isNew: boolean;
   existingBranch: boolean;
+  /** Remote-tracking ref (e.g. `origin/feat/x`) the new local branch should track; remote picks only. */
+  track?: string;
 }
 
 const errText = (e: unknown): string => (e instanceof GitError ? e.stderr.trim() || e.message : e instanceof Error ? e.message : String(e));
@@ -81,10 +86,22 @@ async function askBase(repo: string, branches: string[], current: string): Promi
 
 async function pickWorktree(sv: Services, repo: string): Promise<Target | undefined> {
   const rv = sv.refresher.current.repos.find((r) => r.root === repo);
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Window, title: 'Fetching remotes…' },
+    async () => {
+      try {
+        await fetchRemotes(repo);
+      } catch (e) {
+        void vscode.window.showWarningMessage(`Could not fetch remotes; showing branches from the last fetch. ${errText(e)}`);
+      }
+    },
+  );
   const branches = await listBranches(repo).catch(() => [] as string[]);
+  const remotes = await listRemoteBranches(repo).catch(() => [] as RemoteRef[]);
   const choices = orderWorktreeChoices(
     (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
     branches,
+    remotes,
   );
   const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
   if (!pick) return undefined;
@@ -93,6 +110,13 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
     return {
       repo, worktreePath: pick.path, branch: pick.branch ?? path.basename(pick.path),
       base: wv?.base ?? (await currentBranch(repo)) ?? 'HEAD', isNew: false, existingBranch: true,
+    };
+  }
+  if (pick.type === 'remote') {
+    return {
+      repo, worktreePath: defaultWorktreePath(repo, pick.branch, sv.settings().worktreeRoot), branch: pick.branch,
+      base: await defaultBranch(repo).catch(() => 'HEAD'), track: `${pick.remote}/${pick.branch}`,
+      isNew: true, existingBranch: false,
     };
   }
   if (pick.type === 'branch') {
@@ -185,6 +209,7 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
     if (target.isNew) {
       await addWorktree(target.repo, {
         path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
+        track: target.track,
       });
       // Setup problems never abort the launch: the worktree exists and the agent can still start.
       try {

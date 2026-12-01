@@ -1,7 +1,7 @@
 import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, remoteBranchChoices, validateNewBranchName,
 } from '../../../src/commands/newSessionModel';
 
 describe('orderWorktreeChoices', () => {
@@ -104,5 +104,44 @@ describe('orderWorktreeChoices with branches', () => {
       '$(add) New worktree…', '$(git-branch) Choose base…', 'a', 'main', '$(git-branch) b', '$(git-branch) c',
     ]);
     expect(out[4]).toMatchObject({ type: 'branch', branch: 'b', description: 'existing branch' });
+  });
+});
+
+describe('remoteBranchChoices', () => {
+  it('drops remote branches that have a local branch', () => {
+    const out = remoteBranchChoices(
+      [{ remote: 'origin', branch: 'main' }, { remote: 'origin', branch: 'feat/new' }],
+      ['main'],
+    );
+    expect(out).toEqual([
+      { type: 'remote', label: '$(cloud) feat/new', description: 'remote branch · origin', branch: 'feat/new', remote: 'origin' },
+    ]);
+  });
+  it('shows a name present on two remotes once, tracking the first', () => {
+    const out = remoteBranchChoices(
+      [{ remote: 'origin', branch: 'x' }, { remote: 'upstream', branch: 'x' }],
+      [],
+    );
+    expect(out).toMatchObject([{ branch: 'x', remote: 'origin', description: 'remote branch · origin, upstream' }]);
+  });
+  it('tracks the first remote when one remote name prefixes another', () => {
+    const out = remoteBranchChoices(
+      [{ remote: 'origin', branch: 'x' }, { remote: 'origin-x', branch: 'x' }],
+      [],
+    );
+    expect(out).toMatchObject([{ branch: 'x', remote: 'origin' }]);
+  });
+});
+
+describe('orderWorktreeChoices with remotes', () => {
+  it('appends remote choices after local branches', () => {
+    const out = orderWorktreeChoices(
+      [{ path: '/r', branch: 'main', state: 'main' }],
+      ['main', 'b'],
+      [{ remote: 'origin', branch: 'b' }, { remote: 'origin', branch: 'c' }],
+    );
+    expect(out.map((i) => i.label)).toEqual([
+      '$(add) New worktree…', '$(git-branch) Choose base…', 'main', '$(git-branch) b', '$(cloud) c',
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   addWorktree,
@@ -8,7 +9,9 @@ import {
   defaultBranch,
   defaultWorktreePath,
   deleteBranch,
+  fetchRemotes,
   listBranches,
+  listRemoteBranches,
   listWorktrees,
   removeWorktree,
   repoRootOf,
@@ -153,5 +156,78 @@ describe('worktrees', () => {
   it('worktreeSafety rejects when the base cannot be resolved', async () => {
     const repo = await makeRepo();
     await expect(worktreeSafety(repo, 'no-such-ref')).rejects.toThrow();
+  });
+});
+
+/** A source repo with main and feat/x/y, a bare clone of it, and a working clone of the bare remote. */
+async function makeRemoteAndClone(): Promise<{ bare: string; clone: string }> {
+  const src = await makeRepo();
+  await git(src, 'branch', 'feat/x/y');
+  await git(src, 'branch', 'feat/gone');
+  const root = dirname(src);
+  const bare = join(root, 'remote.git');
+  await git(root, 'clone', '-q', '--bare', src, bare);
+  const clone = join(root, 'clone dir');
+  await git(root, 'clone', '-q', bare, clone);
+  await git(clone, 'config', 'user.email', 'test@example.com');
+  await git(clone, 'config', 'user.name', 'Test');
+  return { bare, clone };
+}
+
+describe('remote branches', () => {
+  it('lists remote branches, skipping HEAD, keeping slashes', async () => {
+    const { clone } = await makeRemoteAndClone();
+    const refs = await listRemoteBranches(clone);
+    expect(refs).toContainEqual({ remote: 'origin', branch: 'feat/x/y' });
+    expect(refs).toContainEqual({ remote: 'origin', branch: 'main' });
+    expect(refs.some((r) => r.branch === 'HEAD')).toBe(false);
+  });
+
+  it('fetchRemotes rejects quickly when the remote is missing', async () => {
+    const { clone } = await makeRemoteAndClone();
+    await git(clone, 'remote', 'add', 'broken', join(dirname(clone), 'does-not-exist.git'));
+    await expect(fetchRemotes(clone, 5000)).rejects.toThrow();
+  });
+
+  it('fetchRemotes with no remotes resolves', async () => {
+    const repo = await makeRepo();
+    await expect(fetchRemotes(repo)).resolves.toBeUndefined();
+  });
+
+  it('fetchRemotes --prune removes a remote-tracking branch deleted upstream and keeps local branches', async () => {
+    const { bare, clone } = await makeRemoteAndClone();
+    await git(clone, 'branch', 'local-only');
+    expect(await git(clone, 'for-each-ref', 'refs/remotes')).toContain('refs/remotes/origin/feat/gone');
+    await git(bare, 'branch', '-D', 'feat/gone');
+    await fetchRemotes(clone);
+    expect(await git(clone, 'for-each-ref', 'refs/remotes')).not.toContain('origin/feat/gone');
+    expect(await listBranches(clone)).toContain('local-only');
+    expect(await listBranches(clone)).toContain('main');
+  });
+
+  it('addWorktree with track sets the upstream even with branch.autoSetupMerge=false', async () => {
+    const { clone } = await makeRemoteAndClone();
+    await git(clone, 'config', 'branch.autoSetupMerge', 'false');
+    const wt = defaultWorktreePath(clone, 'feat/x/y');
+    await addWorktree(clone, {
+      path: wt,
+      branch: 'feat/x/y',
+      base: 'main',
+      track: 'origin/feat/x/y',
+      existingBranch: false,
+    });
+    expect(await listBranches(clone)).toContain('feat/x/y');
+    expect(await currentBranch(wt)).toBe('feat/x/y');
+    expect((await git(clone, 'rev-parse', '--abbrev-ref', 'feat/x/y@{u}')).trim()).toBe('origin/feat/x/y');
+  });
+
+  it('listRemoteBranches follows git remote order when one remote name prefixes another', async () => {
+    const { bare, clone } = await makeRemoteAndClone();
+    const bare2 = join(dirname(clone), 'remote2.git');
+    await git(dirname(clone), 'clone', '-q', '--bare', bare, bare2);
+    await git(clone, 'remote', 'add', 'origin-x', bare2);
+    await git(clone, 'fetch', '-q', '--all');
+    const refs = (await listRemoteBranches(clone)).filter((r) => r.branch === 'feat/x/y');
+    expect(refs.map((r) => r.remote)).toEqual(['origin', 'origin-x']);
   });
 });

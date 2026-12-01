@@ -49,11 +49,14 @@ export function defaultWorktreePath(repo: string, branch: string, root?: string)
 
 export async function addWorktree(
   repo: string,
-  o: { path: string; branch: string; base?: string; existingBranch: boolean },
+  o: { path: string; branch: string; base?: string; track?: string; existingBranch: boolean },
 ): Promise<void> {
+  const start = o.base;
   const args = o.existingBranch
     ? ['worktree', 'add', o.path, o.branch]
-    : ['worktree', 'add', '-b', o.branch, o.path, ...(o.base ? [o.base] : [])];
+    : o.track
+      ? ['worktree', 'add', '--track', '-b', o.branch, o.path, o.track]
+      : ['worktree', 'add', '-b', o.branch, o.path, ...(start ? [start] : [])];
   await runGit(repo, args);
 }
 
@@ -131,4 +134,35 @@ export async function worktreeSafety(path: string, base: string): Promise<{ dirt
   // Errors propagate: a failed count must not read as "nothing unpushed".
   const unpushed = Number((await runGit(path, ['rev-list', '--count', `${upstream ?? base}..HEAD`])).trim());
   return { dirty, unpushed };
+}
+
+export interface RemoteRef {
+  remote: string;
+  branch: string;
+}
+
+/** Fetches every remote and prunes deleted remote-tracking branches. Never prompts for credentials. */
+export async function fetchRemotes(repo: string, timeoutMs = 15000): Promise<void> {
+  await runGit(repo, ['fetch', '--all', '--prune'], {
+    timeoutMs,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+}
+
+/** Remote-tracking branches, one per refs/remotes/<remote>/<name>, skipping <remote>/HEAD. */
+export async function listRemoteBranches(repo: string): Promise<RemoteRef[]> {
+  const remotes = (await runGit(repo, ['remote'])).split('\n').filter(Boolean);
+  const out = await runGit(repo, ['for-each-ref', '--format=%(refname)', 'refs/remotes']);
+  const result: RemoteRef[] = [];
+  for (const line of out.split('\n')) {
+    if (!line.startsWith('refs/remotes/')) continue;
+    const rest = line.slice('refs/remotes/'.length);
+    const remote = remotes.filter((r) => rest.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
+    if (!remote) continue;
+    const branch = rest.slice(remote.length + 1);
+    if (branch && branch !== 'HEAD') result.push({ remote, branch });
+  }
+  // for-each-ref sorts by refname ('-' before '/'), so restore `git remote` order (stable sort).
+  result.sort((a, b) => remotes.indexOf(a.remote) - remotes.indexOf(b.remote));
+  return result;
 }
