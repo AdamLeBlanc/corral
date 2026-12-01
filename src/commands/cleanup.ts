@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { runGit } from '../git/exec';
 import { removeWorktree, worktreeSafety } from '../git/worktrees';
 import type { SessionsNode } from '../model/sessionsTree';
 import type { WorktreeView } from '../model/types';
@@ -6,6 +7,7 @@ import type { WorktreesNode } from '../model/worktreesTree';
 import type { Services } from '../services/services';
 import { cleanupOptions } from './cleanupPlan';
 import { confirmKill, resolveSession } from './tmuxControls';
+import { runWorktreeRemoval } from './worktreeRemoval';
 
 const KEEP = 'Keep worktree';
 const REMOVE = 'Remove worktree';
@@ -39,15 +41,22 @@ async function askRemoval(message: string, warning: string | null, allowKeep: bo
 async function removeWorktreeFor(sv: Services, w: WorktreeView, choice: Choice, warned: boolean): Promise<void> {
   if (choice === 'keep') return;
   const branch = w.worktree.branch;
-  await removeWorktree(w.repo, w.worktree.path, {
-    force: warned, // only after a warning (real or unknown) was shown and accepted
-    deleteBranch: choice === 'remove-branch' && branch ? branch : undefined,
-  });
-  // Registry entries pointing at a removed worktree can never be restored.
-  for (const e of w.registry) {
-    await sv.registry.remove(e.id);
-    await sv.status.remove(e.id);
-  }
+  await runWorktreeRemoval(
+    {
+      removeWorktree: (repo, path, o) => removeWorktree(repo, path, o),
+      deleteBranch: (repo, b) => runGit(repo, ['branch', '-D', b]).then(() => undefined),
+      removeRegistry: (id) => sv.registry.remove(id),
+      removeStatus: (id) => sv.status.remove(id),
+    },
+    {
+      repo: w.repo,
+      path: w.worktree.path,
+      force: warned, // only after a warning (real or unknown) was shown and accepted
+      deleteBranch: choice === 'remove-branch' && branch ? branch : undefined,
+      // Registry entries pointing at a removed worktree can never be restored.
+      registryIds: w.registry.map((e) => e.id),
+    },
+  );
 }
 
 async function killViewSessions(sv: Services, name: string): Promise<void> {
@@ -84,13 +93,14 @@ async function killSessionCommand(sv: Services, node: SessionsNode | undefined):
     }
   }
 
+  // Worktree first: if its removal fails, the session is still alive and nothing is orphaned.
+  if (wv) await removeWorktreeFor(sv, wv, choice, warned);
   await killViewSessions(sv, name);
   await sv.tmux.killSession(s.session.id);
   if (tags) {
-    await sv.registry.remove(tags.id);
+    await sv.registry.remove(tags.id); // no-op if removeWorktreeFor already dropped it
     await sv.status.remove(tags.id);
   }
-  if (wv) await removeWorktreeFor(sv, wv, choice, warned);
 }
 
 async function removeWorktreeCommand(sv: Services, node: WorktreesNode | undefined): Promise<void> {
