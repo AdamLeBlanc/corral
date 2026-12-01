@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { Gpu } from '../env/gpu';
-import { branchDirName } from '../git/worktrees';
+import { branchDirName, type RemoteRef } from '../git/worktrees';
 import type { WorktreeState } from '../model/types';
 import { sanitizeSessionName } from '../tmux/client';
 import type { LaunchRequest } from '../services/sessionLauncher';
@@ -9,7 +9,8 @@ export type WorktreeChoice =
   | { type: 'new'; label: string; description?: string }
   | { type: 'newWithBase'; label: string; description?: string }
   | { type: 'branch'; label: string; description?: string; branch: string }
-  | { type: 'existing'; label: string; description?: string; path: string; branch: string | null };
+  | { type: 'existing'; label: string; description?: string; path: string; branch: string | null }
+  | { type: 'remote'; label: string; description: string; branch: string; remote: string };
 
 export interface WorktreeLike {
   path: string;
@@ -17,8 +18,37 @@ export interface WorktreeLike {
   state: WorktreeState;
 }
 
-/** New, choose-base, then orphaned non-main, other non-main, and finally main. */
-export function orderWorktreeChoices(worktrees: WorktreeLike[], branches: string[] = []): WorktreeChoice[] {
+/**
+ * Remote branches with no local branch of the same name, one choice per name. The first remote that
+ * has the name is the tracking source; the description lists every remote that has it.
+ */
+export function remoteBranchChoices(remotes: RemoteRef[], localBranches: string[]): WorktreeChoice[] {
+  const local = new Set(localBranches);
+  const byBranch = new Map<string, string[]>();
+  for (const { remote, branch } of remotes) {
+    if (local.has(branch)) continue;
+    const sources = byBranch.get(branch);
+    if (sources) sources.push(remote);
+    else byBranch.set(branch, [remote]);
+  }
+  return [...byBranch].map(([branch, sources]): WorktreeChoice => ({
+    type: 'remote',
+    label: `$(cloud) ${branch}`,
+    description: `remote branch · ${sources.join(', ')}`,
+    branch,
+    remote: sources[0],
+  }));
+}
+
+/**
+ * New, choose-base, then orphaned non-main, other non-main, main, local branches without a worktree,
+ * and finally remote-only branches.
+ */
+export function orderWorktreeChoices(
+  worktrees: WorktreeLike[],
+  branches: string[] = [],
+  remotes: RemoteRef[] = [],
+): WorktreeChoice[] {
   const existing = (w: WorktreeLike): WorktreeChoice => ({
     type: 'existing',
     label: w.branch ?? basename(w.path),
@@ -36,6 +66,7 @@ export function orderWorktreeChoices(worktrees: WorktreeLike[], branches: string
     ...branches
       .filter((b) => !worktrees.some((w) => w.branch === b))
       .map((b): WorktreeChoice => ({ type: 'branch', label: `$(git-branch) ${b}`, description: 'existing branch', branch: b })),
+    ...remoteBranchChoices(remotes, [...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))]),
   ];
 }
 
