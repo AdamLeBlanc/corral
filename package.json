@@ -95,6 +95,16 @@
         "category": "Agent tmux"
       },
       {
+        "command": "agentTmux.killSession",
+        "title": "Kill Session",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.removeWorktree",
+        "title": "Remove Worktree",
+        "category": "Agent tmux"
+      },
+      {
         "command": "agentTmux.killWindow",
         "title": "Kill Window",
         "category": "Agent tmux"
@@ -236,6 +246,10 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "agentTmux.removeWorktree",
+          "when": "false"
+        },
+        {
           "command": "agentTmux.sendKeys",
           "when": "false"
         },
@@ -281,6 +295,16 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "agentTmux.killSession",
+          "when": "viewItem =~ /^session\\./ && (view == agentTmux.sessions || view == agentTmux.worktrees)",
+          "group": "9_cleanup@0"
+        },
+        {
+          "command": "agentTmux.removeWorktree",
+          "when": "view == agentTmux.worktrees && viewItem =~ /^worktree\\.(active|restorable|orphaned)$/",
+          "group": "9_cleanup@1"
+        },
         {
           "command": "agentTmux.renameSession",
           "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",

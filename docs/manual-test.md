@@ -60,3 +60,14 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 - "Change Base Branch…" on a worktree with a live session updates `tmux show -t <s> @atm_base` and the `+/↑/↓` numbers; on a worktree without a session the choice persists across a window reload.
 - "Show Session Changes" on a managed session in the Sessions view reveals and expands that worktree's Changes node.
 - A repo that is not open in the window does not appear.
+
+## Cleanup
+
+- Kill Session on a managed session with a removable worktree offers 3 choices: Keep worktree, Remove worktree, Remove worktree and delete branch. Dismissing the dialog (Escape) keeps the worktree, and it then shows as orphaned in the Worktrees view.
+- Kill Session on an unmanaged session asks "Kill tmux session <name>?" and kills it. Any `<name>-view-N` grouped sessions are killed too.
+- Kill Session on the main worktree's session, or on a session whose worktree has another live session, only asks to confirm the kill (no removal choices).
+- "Remove worktree and delete branch" on a dirty worktree (uncommitted file, or an unpushed commit) shows "N uncommitted change(s) and M unpushed commit(s) will be lost." first. Confirming removes the worktree and the branch.
+- Break the safety check (for example corrupt the worktree's `.git` file) and kill its session: the dialog still warns "Could not check for uncommitted or unpushed work."
+- Removing an orphaned or restorable worktree from the Worktrees view ("Remove Worktree" in its context menu) works, and its registry entries disappear. It is refused with "Kill its sessions first" while a session is live, and is not offered on the main worktree.
+- Delete a worktree directory by hand while its session runs: the views don't error, Changes is empty, and killing the session doesn't offer removal of the missing directory.
+- Status pruning: create `<stateDir>/status/stale-id.json`, reload the window; the file is gone, while status files of live and restorable sessions remain.

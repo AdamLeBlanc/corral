@@ -45,6 +45,7 @@ export class Refresher {
   private repos: ModelInputs['repos'] = [];
   private gitFetchedAt = 0;
   private knownIds = new Set<string>();
+  private statusPruned = false;
   private readonly loggedErrors = new Set<string>();
   private folderWatch: vscode.Disposable | undefined;
 
@@ -185,6 +186,22 @@ export class Refresher {
     for (const e of registryUpdates(gathered.snapshot.sessions, gathered.registry)) {
       await this.deps.registry.put(e).catch((err) => this.logOnce(`registry write failed: ${String(err)}`));
     }
+    if (!this.statusPruned && gathered.tmuxAvailable) {
+      this.statusPruned = true;
+      await this.pruneStatus(liveIds, gathered.registry.map((e) => e.id));
+    }
     this.emitter.fire(this.current);
+  }
+
+  /** Once per start: status/ack files for sessions that are neither live nor in the registry are leftovers. */
+  private async pruneStatus(liveIds: Set<string>, registryIds: string[]): Promise<void> {
+    try {
+      const keep = new Set([...liveIds, ...registryIds]);
+      for (const id of await this.deps.status.listIds()) {
+        if (!keep.has(id)) await this.deps.status.remove(id);
+      }
+    } catch (e) {
+      this.logOnce(`status pruning failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 }

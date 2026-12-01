@@ -23,7 +23,7 @@ async function pick<T>(items: Array<Pick<T>>, placeHolder: string): Promise<T | 
 }
 
 /** Session from the node, else the focused tmux terminal's session, else a quick pick. */
-async function resolveSession(sv: Services, node: Node, filter: (s: SessionView) => boolean = () => true): Promise<SessionView | undefined> {
+export async function resolveSession(sv: Services, node: Node, filter: (s: SessionView) => boolean = () => true): Promise<SessionView | undefined> {
   if (node && (node.kind === 'session' || node.kind === 'window' || node.kind === 'pane')) {
     if (filter(node.s)) return node.s;
     void vscode.window.showInformationMessage(`That command does not apply to ${node.s.session.name}`);
@@ -71,7 +71,7 @@ async function resolveSplitTarget(sv: Services, node: Node): Promise<{ s: Sessio
   return paneId ? { s, paneId } : undefined;
 }
 
-async function confirmKill(message: string): Promise<boolean> {
+export async function confirmKill(message: string): Promise<boolean> {
   return (await vscode.window.showWarningMessage(message, { modal: true }, 'Kill')) === 'Kill';
 }
 

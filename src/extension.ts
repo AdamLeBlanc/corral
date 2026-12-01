@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { registerCleanup } from './commands/cleanup';
 import { registerWorktreeCommands } from './commands/worktreeCommands';
 import { registerNewSession } from './commands/newSession';
 import { registerTmuxControls } from './commands/tmuxControls';
@@ -74,6 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     ...registerTmuxControls(services),
+    ...registerCleanup(services),
     ...registerNewSession(services, context.globalState),
     ...registerWorktreeCommands(services, worktreesView, context.workspaceState),
     vscode.commands.registerCommand('agentTmux.sendPrefix', () =>
