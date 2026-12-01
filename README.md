@@ -144,7 +144,7 @@ Ctrl+B is forwarded to tmux automatically, but only while the tmux prefix is Ctr
 ## Known limitations
 
 - **Codex has no `--session-id`.** A resumed Codex session uses `resume --last`, so two Codex sessions on one worktree may resume the same conversation. Use one Codex session per worktree.
-- **Fallback waiting patterns are unverified.** The built-in `waitingPatterns` for Claude and Codex must be checked against the real CLI prompts (see "provider fallback patterns" in `docs/manual-test.md`). Hook-based status does not depend on them.
+- **Fallback patterns track the CLIs' screen text.** The built-in `waitingPatterns` and `workingPatterns` were checked against claude 2.1.333 and codex-cli 0.172.0 (fixtures in `test/unit/fixtures/`). A CLI update that rewords its prompts can break them; recapture the fixtures and adjust (see "provider fallback patterns" in `docs/manual-test.md`).
 - **Future work:** pasting images into a session, sending a file or selection to a session, and a markdown view of responses are not implemented.
 
 ## Development

@@ -9,9 +9,10 @@ The per-task and final reviews found these minor issues and deliberately deferre
 - **Pin menu.** Pinning is offered for unmanaged sessions only. A managed session from another repo can't be pinned.
 
 ## Verify in the manual pass (`docs/manual-test.md`)
-- The fallback `waitingPatterns` match real Claude and Codex prompts. Codex's bare `Approve` pattern looks prone to false positives.
-- `claude --resume <unknown-id>` exits non-zero, which the restore fallback depends on. Also check that the fresh fallback with `--session-id <atm_id>` doesn't fail because the id is already in use.
-- Claude's Notification hook payload contains `notification_type: "idle_prompt"` for the 60 s reminder. If it doesn't, idle sessions will re-notify.
+- ~~Fallback `waitingPatterns` match real prompts.~~ Verified 2026-12-01: Codex's old patterns matched nothing and were replaced; Claude gained the folder-trust prompt.
+- ~~`claude --resume <unknown-id>` exits non-zero.~~ Verified: interactive mode exits 1. Still open: the fresh fallback with `--session-id <atm_id>` when the id is already in use.
+- ~~Claude's 60 s reminder carries `notification_type: "idle_prompt"`.~~ Verified (permission prompts carry `permission_prompt`).
+- Interrupting a Claude permission prompt with Esc fires no Stop hook, so the session stays `needs-attention` until the next prompt. Acceptable (Claude is asking what to do instead), but note it.
 - The activity-bar icon `$(server-process)` renders. If it doesn't, ship an SVG.
 
 ## Polish / low risk

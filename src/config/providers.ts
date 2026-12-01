@@ -27,7 +27,7 @@ export const BUILTIN_PROVIDERS: Provider[] = [
     remoteControlArgs: ['--remote-control', '${sessionName}'],
     env: {},
     hooks: { type: 'claude-settings' },
-    waitingPatterns: ['Do you want to (proceed|make this edit|create)', '❯\\s*1\\. Yes'],
+    waitingPatterns: ['Do you want to (proceed|make this edit|create)', '❯\\s*1\\. Yes', 'Yes, I trust this folder'],
   },
   {
     id: 'codex',
@@ -38,7 +38,7 @@ export const BUILTIN_PROVIDERS: Provider[] = [
     resumeArgs: ['resume', '--last'],
     env: {},
     hooks: { type: 'codex-notify' },
-    waitingPatterns: ['Allow command\\?', '\\[y/n\\]', 'Approve'],
+    waitingPatterns: ['Would you like to (run|make|apply) the following', 'Press enter to confirm or esc to cancel'],
     // Codex has no "working" hook; it shows "• Working (12s • esc to interrupt)" while busy.
     workingPatterns: ['esc to interrupt'],
   },
