@@ -5,7 +5,7 @@
 - Click a session in the Sessions view: an editor terminal attaches. Clicking again focuses the same terminal.
 - Close the terminal: `tmux ls` is unchanged (the session is still running).
 - In the session terminal, press Ctrl+B then `c`: a tmux window is created.
-- In a plain (non-tmux) terminal, Ctrl+B toggles the sidebar.
+- In a plain (non-tmux) terminal, Ctrl+B behaves as it does without the extension: VS Code sends it to the shell (in bash that's cursor-back, or a bell on an empty line), not to the sidebar. With **Developer: Toggle Keyboard Shortcuts Troubleshooting** on, the log shows `agentTmux.sendPrefix` was not matched.
 - "Open Window in Own Terminal" (window node context menu) shows a second window side by side. Closing it removes the `-view-` session from `tmux ls`.
 - Run **Developer: Reload Window** with 2 session terminals open: no duplicate tabs, the sessions are still running, and Ctrl+B still reaches tmux.
 
