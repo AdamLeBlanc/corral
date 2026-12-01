@@ -53,15 +53,12 @@ export async function changedFiles(
 
 export async function aheadBehind(worktree: string, base: string): Promise<{ ahead: number; behind: number }> {
   if (!existsSync(worktree)) return { ahead: 0, behind: 0 };
-  try {
-    const [behind, ahead] = (await runGit(worktree, ['rev-list', '--left-right', '--count', `${base}...HEAD`]))
-      .trim()
-      .split(/\s+/)
-      .map(Number);
-    return { ahead: ahead || 0, behind: behind || 0 };
-  } catch {
-    return { ahead: 0, behind: 0 };
-  }
+  // Errors propagate (callers decide how to degrade); only a missing dir is a documented zero.
+  const [behind, ahead] = (await runGit(worktree, ['rev-list', '--left-right', '--count', `${base}...HEAD`]))
+    .trim()
+    .split(/\s+/)
+    .map(Number);
+  return { ahead, behind };
 }
 
 export async function listTrackedAndUntracked(worktree: string): Promise<string[]> {

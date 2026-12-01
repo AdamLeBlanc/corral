@@ -40,4 +40,10 @@ describe('changes', () => {
     const { files } = await changedFiles(wt, { mode: 'uncommitted', base: 'main' });
     expect(files).toContainEqual({ path: 'moved.txt', kind: 'R', oldPath: 'committed.txt' });
   });
+
+  it('aheadBehind rejects on an unresolvable base but returns zeros for a missing dir', async () => {
+    const wt = await setup();
+    await expect(aheadBehind(wt, 'no-such-ref')).rejects.toThrow();
+    expect(await aheadBehind(wt + '-missing', 'main')).toEqual({ ahead: 0, behind: 0 });
+  });
 });

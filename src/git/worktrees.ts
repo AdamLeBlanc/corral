@@ -87,7 +87,8 @@ export async function defaultBranch(repo: string): Promise<string> {
   for (const name of ['main', 'master']) {
     if (await refExists(repo, `refs/heads/${name}`)) return name;
   }
-  return 'HEAD';
+  const main = (await listWorktrees(repo))[0];
+  return main?.branch ?? main?.head ?? 'HEAD';
 }
 
 export async function currentBranch(path: string): Promise<string | null> {
@@ -112,11 +113,7 @@ export async function worktreeSafety(path: string, base: string): Promise<{ dirt
   } catch {
     // no upstream configured
   }
-  let unpushed = 0;
-  try {
-    unpushed = Number((await runGit(path, ['rev-list', '--count', `${upstream ?? base}..HEAD`])).trim()) || 0;
-  } catch {
-    // unresolvable base: nothing to compare against
-  }
+  // Errors propagate: a failed count must not read as "nothing unpushed".
+  const unpushed = Number((await runGit(path, ['rev-list', '--count', `${upstream ?? base}..HEAD`])).trim());
   return { dirty, unpushed };
 }

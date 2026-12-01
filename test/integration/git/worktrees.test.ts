@@ -71,4 +71,33 @@ describe('worktrees', () => {
     await addWorktree(repo, { path: wt, branch: 'old', existingBranch: true });
     expect((await listWorktrees(repo))[1].branch).toBe('old');
   });
+
+  it('defaultBranch uses origin/HEAD, then master, then the main worktree HEAD', async () => {
+    const repo = await makeRepo();
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    expect(await defaultBranch(repo)).toBe('origin/main');
+
+    const repo2 = await makeRepo();
+    await git(repo2, 'branch', '-m', 'main', 'master');
+    expect(await defaultBranch(repo2)).toBe('master');
+  });
+
+  it('defaultBranch resolves the main worktree HEAD when called from a linked worktree', async () => {
+    const repo = await makeRepo();
+    await git(repo, 'branch', '-m', 'main', 'trunk');
+    const wt = defaultWorktreePath(repo, 'feat/z');
+    await addWorktree(repo, { path: wt, branch: 'feat/z', base: 'trunk', existingBranch: false });
+    await writeIn(wt, 'z.txt', 'z\n');
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'z');
+    const base = await defaultBranch(wt);
+    expect(base).toBe('trunk');
+    expect((await worktreeSafety(wt, base)).unpushed).toBe(1);
+  });
+
+  it('worktreeSafety rejects when the base cannot be resolved', async () => {
+    const repo = await makeRepo();
+    await expect(worktreeSafety(repo, 'no-such-ref')).rejects.toThrow();
+  });
 });
