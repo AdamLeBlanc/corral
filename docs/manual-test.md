@@ -31,6 +31,7 @@
 - Start a second agent on the same worktree: a modal warns, and "Launch anyway" proceeds.
 - "Choose base…" asks for a base branch; plain "New worktree…" uses the current branch. Escape at any step creates nothing.
 - Branch names that git rejects (`a..b`) or that already exist are refused in the input box.
+- Remote branches: in a repo with a branch that exists only on `origin` (push it from another clone first), open the picker: it shows "fetching" and then lists the remote-only branch after the local ones. Picking it creates a worktree on a local tracking branch (`git -C <worktree> rev-parse --abbrev-ref @{u}` prints `origin/<branch>`), and the branch no longer appears as a remote choice. With the remote unreachable, the picker still opens with the local branches.
 
 ## Attention
 
