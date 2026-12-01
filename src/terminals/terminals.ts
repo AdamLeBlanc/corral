@@ -121,6 +121,8 @@ export class TerminalManager implements vscode.Disposable {
       name: PREFIX + name,
       shellPath: this.tmuxPath,
       shellArgs: ['attach', '-t', targetId],
+      // tmux refuses to attach inside another tmux client; the VS Code server may have been started in one.
+      env: { TMUX: null },
       location: vscode.TerminalLocation.Editor,
       isTransient: true,
     });

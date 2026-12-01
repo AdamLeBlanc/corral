@@ -730,6 +730,7 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
+    "vscode:prepublish": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run -c vitest.integration.config.ts",

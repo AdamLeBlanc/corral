@@ -135,7 +135,7 @@ Ctrl+B is forwarded to tmux automatically, but only while the tmux prefix is Ctr
   "key": "ctrl+a",
   "command": "agentTmux.sendKeys",
   "args": { "text": "\u0001" },
-  "when": "agentTmux.tmuxTerminalFocused"
+  "when": "terminalFocus && agentTmux.tmuxTerminalFocused"
 }
 ```
 

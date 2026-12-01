@@ -111,7 +111,7 @@ export function registerRestore(sv: Services, sessionsView: SessionsView): vscod
   let notified = false;
   const reg = vscode.commands.registerCommand;
   const sub = sv.refresher.onDidChange((m) => {
-    if (notified || m.restorable.length === 0) return;
+    if (notified || !m.tmuxAvailable || m.restorable.length === 0) return;
     notified = true;
     const n = m.restorable.length;
     void vscode.window.showInformationMessage(`${n} agent session(s) can be restored`, 'Restore all', 'Show').then((choice) => {
