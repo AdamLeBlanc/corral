@@ -63,6 +63,37 @@ describe('tmux defaults', () => {
       expect(tf.match(/:RGB/g)).toHaveLength(1);
     }));
 
+  it('does not duplicate appended entries when two launches apply defaults at once', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      await Promise.all([applyServerDefaults(c, defaults), applyServerDefaults(c, defaults)]);
+      const tf = await c.run(['show', '-s', 'terminal-features']);
+      expect(tf.match(/extkeys/g)).toHaveLength(1);
+      expect(tf.match(/:RGB/g)).toHaveLength(1);
+    }));
+
+  it('releases the init flag when a server default fails, so the next launch retries', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      const bad = [...defaults, parseDefaultLine('set -s corral-no-such-option 1')!];
+      await expect(applyServerDefaults(c, bad)).rejects.toThrow();
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBeNull();
+      await applyServerDefaults(c, defaults);
+      expect(await c.getOption('global', undefined, '@corral_server_init')).toBe('1');
+      const tf = await c.run(['show', '-s', 'terminal-features']);
+      expect(tf.match(/extkeys/g)).toHaveLength(1);
+    }));
+
+  it('appends only the missing entries of a multi-entry value', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      await c.run(['set', '-as', 'terminal-overrides', ',a*:Tc']);
+      await applyServerDefaults(c, [parseDefaultLine("set -as terminal-overrides ',a*:Tc,b*:RGB,'")!]);
+      const lines = (await c.getOption('server', undefined, 'terminal-overrides'))!.split('\n');
+      expect(lines.filter((l) => l === 'a*:Tc')).toHaveLength(1);
+      expect(lines.filter((l) => l === 'b*:RGB')).toHaveLength(1);
+    }));
+
   it('applies server defaults once', () =>
     withTmux(async (c) => {
       await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);

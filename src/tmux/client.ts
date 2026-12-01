@@ -156,6 +156,21 @@ export class TmuxClient {
     await this.run(['set-option', ...(o.append ? ['-a'] : []), ...scopeArgs(o.scope, o.target), o.name, o.value]);
   }
 
+  /** Sets the option only if it is unset, atomically in the tmux server. Returns false if it was already set. */
+  async claimOption(o: { scope: OptionScope; target?: string; name: string; value: string }): Promise<boolean> {
+    try {
+      await this.run(['set-option', '-o', ...scopeArgs(o.scope, o.target), o.name, o.value]);
+      return true;
+    } catch (e) {
+      if (e instanceof TmuxError && /already set/.test(e.stderr)) return false;
+      throw e;
+    }
+  }
+
+  async unsetOption(scope: OptionScope, target: string | undefined, name: string): Promise<void> {
+    await this.run(['set-option', '-u', ...scopeArgs(scope, target), name]);
+  }
+
   async getOption(scope: OptionScope, target: string | undefined, name: string): Promise<string | null> {
     const out = await this.run(['show-options', '-qv', ...scopeArgs(scope, target), name]);
     // tmux prints nothing for an unset option and a bare newline for one set to ''.
