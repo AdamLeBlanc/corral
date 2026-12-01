@@ -55,8 +55,9 @@ describe('naming', () => {
   it('manifest identity', () => {
     expect(pkg.name).toBe('corral');
     expect(pkg.displayName).toBe('Corral');
-    expect(pkg.publisher).toBe('your-publisher-id');
-    expect(pkg.version).toBe('0.1.0');
+    // Loose on purpose: swapping the publisher or bumping the version must not need a test edit.
+    expect(pkg.publisher).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.contributes.viewsContainers.activitybar[0].id).toBe('corral');
   });
 });

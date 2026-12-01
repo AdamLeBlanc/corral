@@ -62,11 +62,13 @@ If a secret is missing, that store's job fails with `Missing secret VSCE_PAT` (o
 
 ### 4. Replace the placeholder publisher
 
-`package.json` ships with `"publisher": "your-publisher-id"`. Replace it with your publisher ID, and replace `your-publisher-id` in the `README.md` badges and Marketplace/Open VSX links in the same commit:
+`package.json` ships with `"publisher": "your-publisher-id"`. Replace it with your publisher ID (lowercase letters, digits and dashes), and replace every other `your-publisher-id` in the same commit, such as the `README.md` badges and Marketplace/Open VSX links. List them all with:
 
 ```sh
-grep -rn your-publisher-id package.json README.md
+git grep -n your-publisher-id
 ```
+
+Leave these alone: `scripts/release/release.mjs` and `test/unit/release/` hold the placeholder on purpose (publishing is refused while it's still in `package.json`), and this doc and the design notes under `docs/superpowers/` only mention it. Then run `npm test` to check nothing else depended on the old value.
 
 ## Cutting a release
 
@@ -102,7 +104,7 @@ The draft is a normal release. When you publish it, leave **Set as a pre-release
 
 ## Trying it without a tag
 
-Run the release workflow by hand as a dry run. It runs the tests, packages the `.vsix` for the current `package.json` version and uploads it as a workflow artifact. It never creates a release or a tag:
+Run the release workflow by hand as a dry run. It runs the tests, packages the `.vsix` for the current `package.json` version and uploads it as a workflow artifact. It never creates a release or a tag. It fails early if `CHANGELOG.md` has no `## X.Y.Z` section for the current version, just as a tag push would:
 
 ```sh
 gh workflow run release.yml -f dry_run=true

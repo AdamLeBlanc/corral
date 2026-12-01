@@ -114,4 +114,4 @@ jobs:
         run: |
           flags=()
           if [ "$PRERELEASE" = "true" ]; then flags+=(--pre-release); fi
-          npx --yes ovsx publish release/*.vsix "${flags[@]}" -p "$OVSX_PAT"
+          npx --yes ovsx@1.4.0 publish release/*.vsix "${flags[@]}" -p "$OVSX_PAT"
