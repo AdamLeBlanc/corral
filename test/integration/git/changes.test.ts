@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { aheadBehind, changedFiles, listIgnored, showFileAtRef } from '../../../src/git/changes';
+import { ignoredSet, isIgnored } from '../../../src/model/worktreesTree';
+import { listDir } from '../../../src/views/listDir';
 import { addWorktree, defaultWorktreePath } from '../../../src/git/worktrees';
 import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
 
@@ -42,6 +44,25 @@ describe('changes', () => {
     await writeIn(wt, 'src/debug.log', 'x\n');
     await writeIn(wt, 'notes/plan.md', 'x\n');
     expect((await listIgnored(wt)).sort()).toEqual(['.env', 'node_modules/', 'run 1.log', 'src/', 'src/debug.log']);
+  });
+
+  it('flags ignored entries from real git output, folder by folder', async () => {
+    const wt = await setup();
+    await writeIn(wt, '.gitignore', 'node_modules/\n.env\n*.log\n');
+    await writeIn(wt, '.env', 'x\n');
+    await writeIn(wt, 'node_modules/p/index.js', 'x\n');
+    await writeIn(wt, 'src/debug.log', 'x\n');
+    await writeIn(wt, 'notes/plan.md', 'x\n');
+    const set = ignoredSet(await listIgnored(wt));
+    const flags = async (rel: string) =>
+      Object.fromEntries((await listDir(wt, rel)).map((e) => [e.relPath, isIgnored(e.relPath, set)]));
+    expect(await flags('')).toEqual({
+      node_modules: true, notes: false, src: false,
+      '.env': true, '.gitignore': false, 'a.txt': false, 'committed.txt': false, 'untracked.txt': false,
+    });
+    expect(await flags('src')).toEqual({ 'src/debug.log': true });
+    expect(await flags('notes')).toEqual({ 'notes/plan.md': false });
+    expect(await flags('node_modules')).toEqual({ 'node_modules/p': true });
   });
 
   it('reports renames', async () => {

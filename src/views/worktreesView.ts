@@ -72,7 +72,14 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         this.emitter.fire(undefined);
       }),
       this.treeView.onDidExpandElement((e) => {
-        if (e.element.kind === 'worktree') this.watch(e.element.w);
+        if (e.element.kind !== 'worktree') return;
+        const p = e.element.w.worktree.path;
+        // Nothing was watched while collapsed, so whatever an agent wrote meanwhile is read fresh on expand.
+        if (!this.watches.has(p)) {
+          this.data.invalidate(p);
+          this.emitter.fire(e.element);
+        }
+        this.watch(e.element.w);
       }),
       this.treeView.onDidCollapseElement((e) => {
         const n = e.element;
