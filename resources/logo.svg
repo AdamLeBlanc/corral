@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- two-segment gradient: some renderers (ImageMagick's built-in) drop the first of three stops -->
+    <linearGradient id="skyTop" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#f06a3d"/>
+    </linearGradient>
+    <linearGradient id="skyBottom" gradientUnits="userSpaceOnUse" x1="0" y1="64" x2="0" y2="128">
+      <stop offset="0" stop-color="#f06a3d"/>
+      <stop offset="1" stop-color="#b93a5a"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 64.5 V26 A26 26 0 0 1 26 0 H102 A26 26 0 0 1 128 26 V64.5 Z" fill="url(#skyTop)"/>
+  <path d="M0 64 V102 A26 26 0 0 0 26 128 H102 A26 26 0 0 0 128 102 V64 Z" fill="url(#skyBottom)"/>
+  <!-- terminal -->
+  <rect x="20" y="62" width="88" height="50" rx="9" fill="#2a1620"/>
+  <!-- prompt: chevron plus underscore -->
+  <path d="M34 82 L45 91 L34 100" fill="none" stroke="#ffd27a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="53" y="97" width="24" height="7" rx="3.5" fill="#ffd27a"/>
+  <!-- crown with a centre crease -->
+  <path d="M41 62 C38 40 44 22 56 22 C60 22 62 27 64 29 C66 27 68 22 72 22 C84 22 90 40 87 62 Z" fill="#3a2418"/>
+  <path d="M64 29 L64 44" stroke="#1f120b" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <!-- band -->
+  <path d="M39.6 50 C54 54 74 54 88.4 50 L87.5 60 C74 63 54 63 40.5 60 Z" fill="#c9563b"/>
+  <!-- brim curling up at the sides -->
+  <path d="M6 42 C10 54 30 64 64 64 C98 64 118 54 122 42 C127 58 104 76 64 76 C24 76 1 58 6 42 Z" fill="#3a2418"/>
+</svg>

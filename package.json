@@ -5,7 +5,31 @@
   "version": "0.1.0",
   "publisher": "your-publisher-id",
   "license": "MIT",
-  "private": true,
+  "icon": "resources/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AdamLeBlanc/corral"
+  },
+  "bugs": {
+    "url": "https://github.com/AdamLeBlanc/corral/issues"
+  },
+  "homepage": "https://github.com/AdamLeBlanc/corral#readme",
+  "keywords": [
+    "tmux",
+    "claude",
+    "claude code",
+    "codex",
+    "agents",
+    "ai",
+    "worktree",
+    "git worktree",
+    "terminal",
+    "sessions"
+  ],
+  "galleryBanner": {
+    "color": "#2a1620",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },
@@ -13,6 +37,7 @@
     "workspace"
   ],
   "categories": [
+    "AI",
     "Other"
   ],
   "main": "./dist/extension.js",
@@ -25,7 +50,7 @@
         {
           "id": "corral",
           "title": "Corral",
-          "icon": "$(server-process)"
+          "icon": "resources/corral-activitybar.svg"
         }
       ]
     },
@@ -158,13 +183,13 @@
       },
       {
         "command": "corral.newSession",
-        "title": "New Agent Session…",
+        "title": "New Agent Session\u2026",
         "category": "Corral",
         "icon": "$(add)"
       },
       {
         "command": "corral.newSessionInWorktree",
-        "title": "New Agent Session in Worktree…",
+        "title": "New Agent Session in Worktree\u2026",
         "category": "Corral",
         "icon": "$(add)"
       },
@@ -227,7 +252,7 @@
       },
       {
         "command": "corral.changeBase",
-        "title": "Change Base Branch…",
+        "title": "Change Base Branch\u2026",
         "category": "Corral"
       },
       {
@@ -734,7 +759,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run -c vitest.integration.config.ts",
-    "package": "vsce package --no-dependencies --allow-missing-repository"
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
