@@ -5,7 +5,7 @@ import { TmuxClient } from '../../src/tmux/client';
 /** Runs fn against a private tmux server (own socket, no config) and kills it afterwards. */
 export async function withTmux(fn: (c: TmuxClient) => Promise<void>): Promise<void> {
   const c = new TmuxClient({
-    socketName: `atm-test-${randomBytes(6).toString('hex')}`,
+    socketName: `corral-test-${randomBytes(6).toString('hex')}`,
     configFile: '/dev/null',
   });
   let socketPath = '';

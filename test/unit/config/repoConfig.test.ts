@@ -6,13 +6,13 @@ import { loadRepoConfig } from '../../../src/config/repoConfig';
 
 describe('loadRepoConfig', () => {
   it('file overrides settings key by key', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'atm-rc-'));
+    const repo = await mkdtemp(join(tmpdir(), 'corral-rc-'));
     await writeFile(join(repo, '.corral.json'), JSON.stringify({ copy: ['.env*'], setup: 'npm i' }));
     expect(await loadRepoConfig(repo, { copy: ['.env'] })).toEqual({ copy: ['.env*'], link: [], setup: 'npm i', env: {} });
   });
 
   it('missing or invalid file falls back to settings and empty defaults', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'atm-rc-'));
+    const repo = await mkdtemp(join(tmpdir(), 'corral-rc-'));
     expect(await loadRepoConfig(repo, { link: ['data'] })).toEqual({ copy: [], link: ['data'], setup: '', env: {} });
     await writeFile(join(repo, '.corral.json'), '{nope');
     expect((await loadRepoConfig(repo, {})).setup).toBe('');

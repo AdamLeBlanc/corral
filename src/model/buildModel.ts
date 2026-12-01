@@ -9,7 +9,7 @@ import type { AppModel, RegistryEntry, RepoView, SessionView, StatusRecord, Work
 export interface ModelInputs {
   tmuxAvailable: boolean;
   snapshot: TmuxSnapshot;
-  /** hooks, acks and fallback are keyed by the session's atm id (tags.id). */
+  /** hooks, acks and fallback are keyed by the session's corral id (tags.id). */
   hooks: Map<string, StatusRecord>;
   acks: Map<string, number>;
   fallback: Map<string, FallbackSignal>;

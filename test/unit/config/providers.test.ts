@@ -80,7 +80,7 @@ describe('sanitizeProviders', () => {
 
 describe('wrapInLoginShell', () => {
   it('wraps argv', () => {
-    expect(wrapInLoginShell(['claude', 'a b'], '/bin/bash')).toEqual(['/bin/bash', '-lc', 'exec "$@"', 'atm', 'claude', 'a b']);
+    expect(wrapInLoginShell(['claude', 'a b'], '/bin/bash')).toEqual(['/bin/bash', '-lc', 'exec "$@"', 'corral', 'claude', 'a b']);
   });
   it('codex has a working pattern matching its busy line, not its idle prompt', () => {
     const codex = BUILTIN_PROVIDERS.find((p) => p.id === 'codex')!;

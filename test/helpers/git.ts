@@ -25,7 +25,7 @@ export async function writeIn(root: string, rel: string, content: string): Promi
 
 /** Temp repo with one commit on main; path contains a space. Call cleanupRepos() afterwards. */
 export async function makeRepo(opts: { name?: string } = {}): Promise<string> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'atm-git-')));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'corral-git-')));
   roots.push(root);
   const repo = join(root, opts.name ?? 'repo dir');
   await mkdir(repo);

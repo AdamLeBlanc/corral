@@ -9,7 +9,7 @@ import { StatusStore } from '../../src/state/status';
 const script = path.resolve('resources/notifier.sh');
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), 'atm-notifier-'));
+  dir = mkdtempSync(path.join(tmpdir(), 'corral-notifier-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

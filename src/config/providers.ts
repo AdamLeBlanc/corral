@@ -148,5 +148,5 @@ export function buildLaunch(p: Provider, ctx: LaunchContext): string[] {
 }
 
 export function wrapInLoginShell(argv: string[], shell: string = process.env.SHELL || '/bin/sh'): string[] {
-  return [shell, '-lc', 'exec "$@"', 'atm', ...argv];
+  return [shell, '-lc', 'exec "$@"', 'corral', ...argv];
 }

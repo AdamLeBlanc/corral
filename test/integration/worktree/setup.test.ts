@@ -13,7 +13,7 @@ describe('runWorktreeSetup', () => {
     await writeIn(main, '.env', 'A=1');
     await writeIn(main, '.env.local', 'B=2');
     await writeIn(main, 'data/x.bin', 'x');
-    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const target = await mkdtemp(join(tmpdir(), 'corral-wt-'));
     const cfg = { copy: ['.env*'], link: ['data'], setup: '', env: {} };
     const r = await runWorktreeSetup(main, target, cfg);
     expect(r.copied.sort()).toEqual(['.env', '.env.local']);
@@ -30,7 +30,7 @@ describe('runWorktreeSetup', () => {
   it('skips link when path exists in the new worktree', async () => {
     const main = await makeRepo();
     await writeIn(main, 'data/x', 'x');
-    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const target = await mkdtemp(join(tmpdir(), 'corral-wt-'));
     await mkdir(join(target, 'data'));
     const r = await runWorktreeSetup(main, target, { copy: [], link: ['data'], setup: '', env: {} });
     expect(r).toEqual({ copied: [], linked: [], skipped: ['data'] });
@@ -41,7 +41,7 @@ describe('trailing separators and per-entry errors', () => {
   it("links 'data/' as data (trailing slash stripped)", async () => {
     const main = await makeRepo();
     await writeIn(main, 'data/x.bin', 'x');
-    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const target = await mkdtemp(join(tmpdir(), 'corral-wt-'));
     const r = await runWorktreeSetup(main, target, { copy: [], link: ['data/'], setup: '', env: {} });
     expect(r).toEqual({ copied: [], linked: ['data'], skipped: [] });
     expect(await readlink(join(target, 'data'))).toBe(join(main, 'data'));
@@ -51,7 +51,7 @@ describe('trailing separators and per-entry errors', () => {
     const main = await makeRepo();
     await writeIn(main, 'a/inner', 'x');
     await writeIn(main, 'b/inner', 'y');
-    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const target = await mkdtemp(join(tmpdir(), 'corral-wt-'));
     await writeIn(target, 'a', 'a plain file where a directory is needed');
     const r = await runWorktreeSetup(main, target, { copy: [], link: ['a/inner', 'b'], setup: '', env: {} });
     expect(r.linked).toEqual(['b']);
@@ -63,10 +63,10 @@ describe('trailing separators and per-entry errors', () => {
 describe('copy symlinks', () => {
   it('does not follow symlinked directories', async () => {
     const main = await makeRepo();
-    const outside = await mkdtemp(join(tmpdir(), 'atm-out-'));
+    const outside = await mkdtemp(join(tmpdir(), 'corral-out-'));
     await writeIn(outside, 'secret.env', 's');
     await symlink(outside, join(main, 'linked'));
-    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const target = await mkdtemp(join(tmpdir(), 'corral-wt-'));
     const r = await runWorktreeSetup(main, target, { copy: ['**/*.env'], link: [], setup: '', env: {} });
     expect(r.copied).toEqual([]);
   });

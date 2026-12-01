@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { showFileAtRef } from '../git/changes';
 
-export const BASE_SCHEME = 'atm-base';
+export const BASE_SCHEME = 'corral-base';
 /** Ref of the always-empty document (the missing side of added/deleted files). */
 export const EMPTY_REF = 'EMPTY';
 

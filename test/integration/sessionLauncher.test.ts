@@ -18,7 +18,7 @@ const fake: Provider = {
 
 async function setup(tmux: TmuxClient) {
   const repo = await makeRepo();
-  const stateDir = await mkdtemp(join(tmpdir(), 'atm-launch-'));
+  const stateDir = await mkdtemp(join(tmpdir(), 'corral-launch-'));
   let n = 0;
   const d: LauncherDeps = {
     tmux, registry: new Registry(stateDir), stateDir, notifierPath: '/n.sh', defaults: [], remoteControl: false,
@@ -101,14 +101,14 @@ describe('restoreSession', () => {
       expect(pane.dead).toBe(false);
     }));
 
-  it('recomputes ATM/provider env, keeps user env and createdAt', () =>
+  it('recomputes CORRAL/provider env, keeps user env and createdAt', () =>
     withTmux(async (c) => {
       const { d, req } = await setup(c);
       const first = await createManagedSession(d, req({ gpu: { mode: 'ids', ids: [2] }, extraEnv: { MINE: 'x' } }));
       const entry = (await d.registry.get(first.corralId))!;
       expect(entry.env).toEqual({ CUDA_VISIBLE_DEVICES: '2', MINE: 'x' });
       await c.killSession(first.sessionId);
-      const newState = await mkdtemp(join(tmpdir(), 'atm-launch2-'));
+      const newState = await mkdtemp(join(tmpdir(), 'corral-launch2-'));
       const sid = await restoreSession({ ...d, stateDir: newState }, { ...entry, createdAt: 12345 }, { ...fake, env: { PROV: 'new' } });
       const env = await c.run(['show-environment', '-t', sid]);
       expect(env).toContain(`CORRAL_STATE_DIR=${newState}`);

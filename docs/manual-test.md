@@ -88,6 +88,6 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 
 ## Packaging and install
 
-- Build the VSIX with `npm run build && npm run package`, then `code --install-extension corral-0.0.1.vsix` and reload the window.
+- Build the VSIX with `npm run build && npm run package`, then `code --install-extension corral-0.1.0.vsix` and reload the window.
 - After activation, `ls -l <stateDir>/bin/notifier.sh` shows mode `-rwxr-xr-x`, even if the packaged copy lost its mode.
 - Run every section of this file end to end, including the provider fallback patterns check.

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export const OLD_NAME_RE = /agentTmux|agent-tmux|atm_|ATM_|atmId|Agent tmux/i;
+export const OLD_NAME_RE = /agentTmux|agent-tmux|atm_|ATM_|atmId|Agent tmux|\batm[-_]|['"`]atm['"`]/i;
 
 /** Returns "file:line: text" for every line in the given files that matches an old name. */
 export function findOldNames(files: string[]): string[] {

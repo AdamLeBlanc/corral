@@ -9,7 +9,7 @@ import { StatusStore } from '../../../src/state/status';
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), 'atm-state-'));
+  dir = mkdtempSync(path.join(tmpdir(), 'corral-state-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

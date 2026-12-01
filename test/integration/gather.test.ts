@@ -13,7 +13,7 @@ import { TmuxClient } from '../../src/tmux/client';
 import { withTmux } from '../helpers/tmux';
 
 async function deps(tmux: TmuxClient) {
-  const dir = await mkdtemp(join(tmpdir(), 'atm-gather-'));
+  const dir = await mkdtemp(join(tmpdir(), 'corral-gather-'));
   return { tmux, status: new StatusStore(dir), registry: new Registry(dir), fallback: new FallbackTracker(), providers: BUILTIN_PROVIDERS, repos: [] };
 }
 

@@ -5,7 +5,7 @@ export function countsAsWaiting(s: SessionView, includeUnrelated: boolean): bool
   return s.waiting && (s.related || includeUnrelated);
 }
 
-/** Key for the seen-map: the atm id when managed, else the tmux session id. */
+/** Key for the seen-map: the corral id when managed, else the tmux session id. */
 export const attentionKey = (s: SessionView): string => s.session.tags?.id ?? s.session.id;
 
 export interface AttentionPlan {
