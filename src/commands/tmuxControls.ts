@@ -7,7 +7,7 @@ import type { RegistryEntry, SessionView, WindowView } from '../model/types';
 import type { Services } from '../services/services';
 import { sanitizeSessionName } from '../tmux/client';
 import type { TmuxPane } from '../tmux/types';
-import { resolveCwdForNewShell } from './targets';
+import { canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from './targets';
 
 type Node = SessionsNode | undefined;
 
@@ -24,7 +24,11 @@ async function pick<T>(items: Array<Pick<T>>, placeHolder: string): Promise<T | 
 
 /** Session from the node, else the focused tmux terminal's session, else a quick pick. */
 async function resolveSession(sv: Services, node: Node, filter: (s: SessionView) => boolean = () => true): Promise<SessionView | undefined> {
-  if (node && (node.kind === 'session' || node.kind === 'window' || node.kind === 'pane')) return node.s;
+  if (node && (node.kind === 'session' || node.kind === 'window' || node.kind === 'pane')) {
+    if (filter(node.s)) return node.s;
+    void vscode.window.showInformationMessage(`That command does not apply to ${node.s.session.name}`);
+    return undefined;
+  }
   const sessions = sv.refresher.current.sessions.filter((s) => !s.session.isView && filter(s));
   const focused = sv.terminals.focusedSessionId();
   const hit = focused ? sessions.find((s) => s.session.id === focused) : undefined;
@@ -100,10 +104,11 @@ async function adoptSession(sv: Services, s: SessionView): Promise<void> {
     env: {},
     createdAt: Date.now(),
   };
-  await sv.registry.put(entry);
+  // Tag first: if tagging fails, no orphan registry entry is left behind.
   await sv.tmux.setTags(s.session.id, {
     id: entry.id, provider: entry.provider, worktree: entry.worktree, repo: entry.repo, branch: entry.branch, base: entry.base,
   });
+  await sv.registry.put(entry);
 }
 
 /** Registers the tmux control commands. Every command ends with refresher.refreshNow(). */
@@ -168,7 +173,12 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
     }),
     reg('agentTmux.killWindow', async (node) => {
       const t = await resolveWindow(sv, node);
-      if (t && (await confirmKill(`Kill window "${t.w.name}" in ${t.s.session.name}?`))) await tmux.killWindow(t.w.id);
+      if (!t) return;
+      if (windowHasAgent(t.s, t.w)) {
+        void vscode.window.showWarningMessage('Use Kill Session to stop the agent');
+        return;
+      }
+      if ((await confirmKill(`Kill window "${t.w.name}" in ${t.s.session.name}?`))) await tmux.killWindow(t.w.id);
     }),
     reg('agentTmux.splitHorizontal', split('horizontal')),
     reg('agentTmux.splitVertical', split('vertical')),
@@ -202,7 +212,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       terminals.openSession(s.session);
     }),
     reg('agentTmux.adoptSession', async (node) => {
-      const s = await resolveSession(sv, node, (x) => !x.managed);
+      const s = await resolveSession(sv, node, canAdopt);
       if (!s) return;
       if (s.managed) {
         void vscode.window.showInformationMessage(`${s.session.name} is already managed`);
@@ -211,11 +221,11 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       await adoptSession(sv, s);
     }),
     reg('agentTmux.pinSession', async (node) => {
-      const s = await resolveSession(sv, node, (x) => !x.managed && !x.pinned);
+      const s = await resolveSession(sv, node, canPin);
       if (s) await refresher.pin(s.session.name);
     }),
     reg('agentTmux.unpinSession', async (node) => {
-      const s = await resolveSession(sv, node, (x) => x.pinned);
+      const s = await resolveSession(sv, node, canUnpin);
       if (s) await refresher.unpin(s.session.name);
     }),
   ];

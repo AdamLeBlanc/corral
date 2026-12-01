@@ -1,6 +1,14 @@
-import type { SessionView } from '../model/types';
+import type { SessionView, WindowView } from '../model/types';
 
 /** Directory for a new shell in a session: the worktree for managed sessions, else the session's path. */
 export function resolveCwdForNewShell(s: SessionView): string {
   return s.session.tags?.worktree ?? s.session.path;
 }
+
+export function windowHasAgent(s: SessionView, w: WindowView): boolean {
+  return w.panes.some((p) => p.isAgent || p.id === s.agentPaneId);
+}
+
+export const canPin = (s: SessionView): boolean => !s.managed && !s.pinned;
+export const canUnpin = (s: SessionView): boolean => s.pinned;
+export const canAdopt = (s: SessionView): boolean => !s.managed;
