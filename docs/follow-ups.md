@@ -1,0 +1,75 @@
+# Follow-ups (deferred review findings)
+
+The per-task and final reviews found these minor issues and deliberately deferred them. None of them blocks use, so triage them when convenient.
+
+## Worth doing soon
+- **Ctrl+B in panel terminals.** A tmux terminal moved into the panel loses Ctrl+B passthrough, because the `agentTmux.tmuxTerminalFocused` context key uses tab visibility. Fix: set the key to "our terminal is `activeTerminal`" and keep the visibility check for "watched" only. (`src/terminals/terminals.ts`, `updateFocus`)
+- **Leftover view sessions.** Grouped `-view-N` sessions survive a window reload, because transient terminals never fire close. Fix: on activation, kill `@atm_view` sessions with `session_attached == 0`.
+- **Branch deletion after removal.** "Remove worktree and delete branch" uses `git branch -d`, which fails on an unmerged branch after the user has already accepted the unpushed warning. Use `-D` in that case. Also consider removing the worktree before killing the session and dropping the registry entry, so a failed removal doesn't leave an orphan.
+- **Pin menu.** Pinning is offered for unmanaged sessions only. A managed session from another repo can't be pinned.
+
+## Verify in the manual pass (`docs/manual-test.md`)
+- The fallback `waitingPatterns` match real Claude and Codex prompts. Codex's bare `Approve` pattern looks prone to false positives.
+- `claude --resume <unknown-id>` exits non-zero, which the restore fallback depends on. Also check that the fresh fallback with `--session-id <atm_id>` doesn't fail because the id is already in use.
+- Claude's Notification hook payload contains `notification_type: "idle_prompt"` for the 60 s reminder. If it doesn't, idle sessions will re-notify.
+- The activity-bar icon `$(server-process)` renders. If it doesn't, ship an SVG.
+
+## Polish / low risk
+- **tmux layer:**
+  - `getOption` returns null for an empty value.
+  - `scopeArgs` silently omits `-t`.
+  - `setHook`, `capturePane` and `select*` are untested.
+  - `applyServerDefaults` isn't retry-safe after a mid-way failure.
+  - `newGroupedSession` tags the session by `<name>:` (safe, but it's a name target).
+- **State and notifier:**
+  - There is no status whitelist or shape validation on read.
+  - The `${file}.tmp.${pid}` temp name collides on concurrent same-file writes in one process.
+  - An empty `HOME` gives a relative state dir.
+  - `installNotifier` doesn't re-chmod an identical file.
+- **Providers:**
+  - `mergeProviders` shallow-copies the builtins.
+  - The hooks-override and duplicate-id merge cases are untested.
+- **Git:**
+  - A `mergeBase` failure silently falls back to `HEAD`.
+  - `parseNvidiaSmi` gives NaN for `[N/A]`.
+  - `showFileAtRef` swallows every error and decodes as utf8.
+  - `repoRootOf` is wrong for bare repos or `--separate-git-dir`.
+- **Status model:**
+  - `buildAppModel` mutates `StatusTracker`, which deserves a doc comment.
+  - Output in a split pane moves `window_activity`, so a hook-less session can re-badge after a reload.
+  - When the working override expires on an unacked idle session, it re-notifies.
+- **Refresher:**
+  - A git-refresh race can leave repos stale for up to 10 s.
+  - Waiting regexes are recompiled every tick.
+  - `gitEmitter` is never disposed.
+  - A failed `installNotifier` is only logged.
+- **Terminals:**
+  - `prefixIsCtrlB` is computed once.
+  - After a rename, survivor matching is by name only, and the old terminal tab keeps the old name.
+  - `tabGroups.onDidChangeTabs` causes `setContext` churn.
+- **Commands:**
+  - `reg` swallows `refreshNow` errors.
+  - `openSession` on a pane node selects the window but not the pane.
+  - "Reveal in OS" is a no-op on a remote workspace.
+  - `validateRefFormat` reports any git failure as an invalid name.
+  - A snapshot error after a successful launch reports "failed".
+  - Kill matches view sessions by name prefix only.
+  - Pruning is untested; extract an `idsToPrune` helper.
+- **Worktree setup:**
+  - A missing link source lands in the same `skipped` bucket as an existing target.
+  - Nested `.git` entries (submodules) aren't ignored.
+  - `../` or absolute paths in repo config aren't constrained.
+- **Restore:**
+  - The live-id guard isn't atomic against a concurrent restore.
+  - Restoring a worktree with several entries gives one toast per failure.
+  - The happy resume path is untested.
+- **Worktrees view:**
+  - `setBase` is untested.
+  - Description stats follow the Changes mode.
+  - `forget()` resets the generation counter, which can collide on a remove/re-add with a fetch in flight.
+- **Dead code:**
+  - `setupCommandArgv` is unused.
+  - `TmuxClient.isServerRunning` is used only by tests.
+- **Packaging:**
+  - `"private": true` remains in package.json.
+  - The README and manual test hardcode the 0.0.1 vsix name.
