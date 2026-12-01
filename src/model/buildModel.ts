@@ -13,7 +13,7 @@ export interface ModelInputs {
   acks: Map<string, number>;
   fallback: Map<string, FallbackSignal>;
   registry: RegistryEntry[];
-  repos: { root: string; worktrees: Worktree[]; defaultBase: string }[];
+  repos: { root: string; worktrees: Worktree[]; defaultBase: string; /** per-worktree base chosen for worktrees without sessions (path → ref); beats defaultBase */ baseOverrides?: Record<string, string> }[];
   pinned: Set<string>;
   providers: Provider[];
   now: number;
@@ -77,7 +77,7 @@ export function buildAppModel(i: ModelInputs): AppModel {
       else if (wsessions.length > 0) state = 'active';
       else if (registry.some((e) => !liveIds.has(e.id))) state = 'restorable';
       else state = 'orphaned';
-      const base = wsessions[0]?.session.tags?.base ?? registry[0]?.base ?? r.defaultBase;
+      const base = wsessions[0]?.session.tags?.base ?? registry[0]?.base ?? r.baseOverrides?.[worktree.path] ?? r.defaultBase;
       return { repo: r.root, worktree, state, sessions: wsessions, registry, base };
     }),
   }));

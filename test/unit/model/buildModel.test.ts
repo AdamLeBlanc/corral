@@ -37,6 +37,23 @@ function inputs(o: Partial<ModelInputs> & { sessions?: TmuxSession[]; panes?: Tm
 }
 
 describe('buildAppModel', () => {
+  it('base precedence: session tag, registry, per-worktree override, repo default', () => {
+    const A = '/work/a';
+    const B = '/work/b';
+    const C = '/work/c';
+    const m = buildAppModel(inputs({
+      sessions: [managed(1, A)],
+      registry: [entry('e1', B)],
+      repos: [{
+        root: REPO, defaultBase: 'main',
+        worktrees: [wt(REPO, { isMain: true }), wt(A), wt(B), wt(C)],
+        baseOverrides: { [A]: 'o-a', [B]: 'o-b', [C]: 'o-c' },
+      }],
+    }));
+    const base = (p: string): string => m.repos[0].worktrees.find((w) => w.worktree.path === p)!.base;
+    expect([base(A), base(B), base(C), base(REPO)]).toEqual(['dev', 'reg-base', 'o-c', 'main']);
+  });
+
   it('pinned unrelated session is related; view sessions are absent', () => {
     const m = buildAppModel(inputs({
       sessions: [plain(1, '/elsewhere'), plain(2, '/elsewhere'), { ...plain(3, REPO), isView: true }],

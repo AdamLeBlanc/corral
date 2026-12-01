@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { registerWorktreeCommands } from './commands/worktreeCommands';
 import { registerNewSession } from './commands/newSession';
 import { registerTmuxControls } from './commands/tmuxControls';
 import { Refresher } from './services/refresher';
@@ -13,7 +14,9 @@ import type { SessionsNode } from './model/sessionsTree';
 import { TerminalManager } from './terminals/terminals';
 import { TmuxClient } from './tmux/client';
 import { AttentionUi } from './ui/attention';
+import { registerBaseContent } from './views/baseContent';
 import { SessionsView } from './views/sessionsView';
+import { WorktreesView } from './views/worktreesView';
 
 let services: Services | undefined;
 
@@ -45,6 +48,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, settings: getSettings };
 
   const sessionsView = new SessionsView(refresher, context.workspaceState);
+  const worktreesView = new WorktreesView(refresher);
   const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(stateDir), 'status/*'));
   const onStatusFile = (): void => void refresher.refreshNow();
 
@@ -52,6 +56,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     sessionsView,
+    worktreesView,
+    registerBaseContent(),
     attention,
     terminals,
     refresher.onDidChange(() => void terminals.adopt()),
@@ -69,6 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     ...registerTmuxControls(services),
     ...registerNewSession(services, context.globalState),
+    ...registerWorktreeCommands(services, worktreesView, context.workspaceState),
     vscode.commands.registerCommand('agentTmux.sendPrefix', () =>
       vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: '\u0002' }),
     ),

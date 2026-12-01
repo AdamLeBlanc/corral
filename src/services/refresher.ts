@@ -12,6 +12,7 @@ import { gatherModelInputs, registryUpdates } from './gather';
 
 const GIT_TTL_MS = 10_000;
 const PINNED_KEY = 'agentTmux.pinned';
+export const BASES_KEY = 'agentTmux.bases';
 
 export interface RefresherDeps {
   tmux: TmuxClient;
@@ -29,6 +30,9 @@ const EMPTY_MODEL: AppModel = {
 export class Refresher {
   private readonly emitter = new vscode.EventEmitter<AppModel>();
   readonly onDidChange: vscode.Event<AppModel> = this.emitter.event;
+  /** Fires when git data was explicitly invalidated (refresh command, workspace folders), before the re-poll. */
+  private readonly gitEmitter = new vscode.EventEmitter<void>();
+  readonly onDidRefreshGit: vscode.Event<void> = this.gitEmitter.event;
   current: AppModel = EMPTY_MODEL;
 
   private readonly statusTracker = new StatusTracker();
@@ -78,6 +82,7 @@ export class Refresher {
 
   async refreshGit(): Promise<void> {
     this.gitFetchedAt = 0;
+    this.gitEmitter.fire();
     await this.refreshNow();
   }
 
@@ -130,10 +135,11 @@ export class Refresher {
       if (root) roots.add(root);
     }
     const repos: ModelInputs['repos'] = [];
+    const baseOverrides = this.deps.workspaceState.get<Record<string, string>>(BASES_KEY, {});
     for (const root of roots) {
       try {
         const [worktrees, base] = await Promise.all([listWorktrees(root), defaultBranch(root)]);
-        repos.push({ root, worktrees, defaultBase: base });
+        repos.push({ root, worktrees, defaultBase: base, baseOverrides });
       } catch (e) {
         this.logOnce(`git data for ${root} unavailable: ${e instanceof Error ? e.message : String(e)}`);
       }
