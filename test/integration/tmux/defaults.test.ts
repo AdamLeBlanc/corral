@@ -52,6 +52,17 @@ describe('tmux defaults', () => {
       }));
   }
 
+  it('does not duplicate appended entries after a partial first run', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      // A first run that failed after one append: no init flag, extkeys already present.
+      await c.run(['set', '-as', 'terminal-features', ',xterm*:extkeys']);
+      await applyServerDefaults(c, defaults);
+      const tf = await c.run(['show', '-s', 'terminal-features']);
+      expect(tf.match(/extkeys/g)).toHaveLength(1);
+      expect(tf.match(/:RGB/g)).toHaveLength(1);
+    }));
+
   it('applies server defaults once', () =>
     withTmux(async (c) => {
       await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);

@@ -88,6 +88,12 @@ export function parseDefaultLine(line: string): ParsedOption | null {
 export async function applyServerDefaults(c: TmuxClient, opts: ParsedOption[]): Promise<void> {
   if ((await c.getOption('global', undefined, '@corral_server_init')) !== null) return;
   for (const o of opts.filter((x) => x.scope === 'server')) {
+    // Appends aren't idempotent: skip entries already there, so a retry after a mid-way failure
+    // (no init flag yet) doesn't add them twice. Array options read back one entry per line.
+    if (o.append) {
+      const current = ((await c.getOption('server', undefined, o.name)) ?? '').split('\n');
+      if (current.includes(o.value.replace(/^,/, ''))) continue;
+    }
     await c.setOption({ scope: 'server', name: o.name, value: o.value, append: o.append });
   }
   await c.setOption({ scope: 'global', name: '@corral_server_init', value: '1' });
