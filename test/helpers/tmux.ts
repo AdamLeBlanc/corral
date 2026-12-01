@@ -10,8 +10,10 @@ export async function withTmux(fn: (c: TmuxClient) => Promise<void>): Promise<vo
   });
   let socketPath = '';
   try {
+    // Resolved before fn so a throwing fn still gets its socket file removed.
+    // start-server alone exits when no sessions exist, so ask the client for the path it would use.
+    socketPath = (await c.run(['start-server', ';', 'display-message', '-p', '#{socket_path}']).catch(() => '')).trim();
     await fn(c);
-    socketPath = (await c.run(['display-message', '-p', '#{socket_path}']).catch(() => '')).trim();
   } finally {
     await c.run(['kill-server']).catch(() => undefined);
     // kill-server leaves the (now dead) socket file behind.

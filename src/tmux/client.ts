@@ -1,6 +1,28 @@
 import { execFile } from 'node:child_process';
 import { PANE_FORMAT, SESSION_FORMAT, WINDOW_FORMAT, parsePanes, parseSessions, parseWindows } from './format';
-import type { TmuxSnapshot } from './types';
+import type { AtmTags, TmuxSnapshot } from './types';
+
+export type OptionScope = 'server' | 'global' | 'session' | 'window' | 'pane';
+
+/** tmux 3.2a rewrites '.' and ':' in session names; do it ourselves so names stay predictable. */
+export function sanitizeSessionName(raw: string): string {
+  return raw.replace(/[.:]/g, '-').trim().replace(/\s+/g, '-');
+}
+
+function scopeArgs(scope: OptionScope, target: string | undefined): string[] {
+  switch (scope) {
+    case 'server':
+      return ['-s'];
+    case 'global':
+      return ['-g'];
+    case 'session':
+      return target ? ['-t', target] : [];
+    case 'window':
+      return ['-w', ...(target ? ['-t', target] : [])];
+    case 'pane':
+      return ['-p', ...(target ? ['-t', target] : [])];
+  }
+}
 
 export class TmuxError extends Error {
   constructor(
@@ -66,6 +88,111 @@ export class TmuxClient {
       if (e instanceof TmuxError && NO_SERVER.test(e.stderr)) return false;
       throw e;
     }
+  }
+
+  private async runId(args: string[]): Promise<string> {
+    return (await this.run(args)).trim();
+  }
+
+  newSession(o: { name: string; cwd: string; env: Record<string, string>; windowName?: string }): Promise<string> {
+    return this.runId([
+      'new-session', '-d', '-P', '-F', '#{session_id}',
+      '-s', o.name, '-c', o.cwd,
+      ...(o.windowName ? ['-n', o.windowName] : []),
+      ...Object.entries(o.env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    ]);
+  }
+
+  newWindow(o: { target: string; cwd: string; name?: string; command?: string[]; detached?: boolean }): Promise<string> {
+    return this.runId([
+      'new-window', ...(o.detached ? ['-d'] : []), '-P', '-F', '#{window_id}',
+      '-t', `${o.target}:`, '-c', o.cwd,
+      ...(o.name ? ['-n', o.name] : []),
+      ...(o.command ?? []),
+    ]);
+  }
+
+  splitPane(o: { target: string; direction: 'horizontal' | 'vertical'; cwd: string; command?: string[] }): Promise<string> {
+    return this.runId([
+      'split-window', o.direction === 'horizontal' ? '-h' : '-v', '-P', '-F', '#{pane_id}',
+      '-t', o.target, '-c', o.cwd,
+      ...(o.command ?? []),
+    ]);
+  }
+
+  async killSession(target: string): Promise<void> {
+    await this.run(['kill-session', '-t', target]);
+  }
+
+  async killWindow(target: string): Promise<void> {
+    await this.run(['kill-window', '-t', target]);
+  }
+
+  async killPane(target: string): Promise<void> {
+    await this.run(['kill-pane', '-t', target]);
+  }
+
+  async renameSession(target: string, name: string): Promise<void> {
+    await this.run(['rename-session', '-t', target, name]);
+  }
+
+  async renameWindow(target: string, name: string): Promise<void> {
+    await this.run(['rename-window', '-t', target, name]);
+  }
+
+  async selectWindow(target: string): Promise<void> {
+    await this.run(['select-window', '-t', target]);
+  }
+
+  async selectPane(target: string): Promise<void> {
+    await this.run(['select-pane', '-t', target]);
+  }
+
+  async toggleZoom(target: string): Promise<void> {
+    await this.run(['resize-pane', '-Z', '-t', target]);
+  }
+
+  async setOption(o: { scope: OptionScope; target?: string; name: string; value: string; append?: boolean }): Promise<void> {
+    await this.run(['set-option', ...(o.append ? ['-a'] : []), ...scopeArgs(o.scope, o.target), o.name, o.value]);
+  }
+
+  async getOption(scope: OptionScope, target: string | undefined, name: string): Promise<string | null> {
+    const out = await this.run(['show-options', '-qv', ...scopeArgs(scope, target), name]);
+    const value = out.replace(/\n$/, '');
+    return value === '' ? null : value;
+  }
+
+  async setHook(sessionTarget: string, hookName: string, command: string): Promise<void> {
+    await this.run(['set-hook', '-t', sessionTarget, hookName, command]);
+  }
+
+  async setTags(sessionTarget: string, tags: AtmTags): Promise<void> {
+    const entries: Array<[string, string]> = [
+      ['@atm_managed', '1'],
+      ['@atm_id', tags.id],
+      ['@atm_provider', tags.provider],
+      ['@atm_worktree', tags.worktree],
+      ['@atm_repo', tags.repo],
+      ['@atm_branch', tags.branch],
+      ['@atm_base', tags.base],
+    ];
+    for (const [name, value] of entries) {
+      await this.setOption({ scope: 'session', target: sessionTarget, name, value });
+    }
+  }
+
+  capturePane(target: string, lines: number): Promise<string> {
+    return this.run(['capture-pane', '-p', '-t', target, '-S', `-${lines}`]);
+  }
+
+  async respawnPane(target: string, command: string[]): Promise<void> {
+    await this.run(['respawn-pane', '-k', '-t', target, ...command]);
+  }
+
+  async newGroupedSession(o: { groupTarget: string; name: string }): Promise<string> {
+    const id = await this.runId(['new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name]);
+    await this.setOption({ scope: 'session', target: id, name: '@atm_view', value: '1' });
+    return id;
   }
 
   async snapshot(): Promise<TmuxSnapshot> {
