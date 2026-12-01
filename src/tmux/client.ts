@@ -158,8 +158,8 @@ export class TmuxClient {
 
   async getOption(scope: OptionScope, target: string | undefined, name: string): Promise<string | null> {
     const out = await this.run(['show-options', '-qv', ...scopeArgs(scope, target), name]);
-    const value = out.replace(/\n$/, '');
-    return value === '' ? null : value;
+    // tmux prints nothing for an unset option and a bare newline for one set to ''.
+    return out === '' ? null : out.replace(/\n$/, '');
   }
 
   async setHook(sessionTarget: string, hookName: string, command: string): Promise<void> {

@@ -81,6 +81,14 @@ describe('TmuxClient operations', () => {
       expect(await c.getOption('pane', paneId, 'remain-on-exit')).toBe('on');
     }));
 
+  it('distinguishes an empty option from an unset one', () =>
+    withTmux(async (c) => {
+      await c.newSession({ name: NAME, cwd, env: {} });
+      expect(await c.getOption('global', undefined, '@corral_x')).toBeNull();
+      await c.setOption({ scope: 'global', name: '@corral_x', value: '' });
+      expect(await c.getOption('global', undefined, '@corral_x')).toBe('');
+    }));
+
   it('creates a grouped view session sharing windows', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
