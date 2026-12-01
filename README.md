@@ -46,7 +46,7 @@ A VS Code extension that manages coding-agent sessions (Claude Code, Codex, or y
 }
 ```
 
-`copy` and `link` are globs of files copied or symlinked from the main worktree into a new worktree. `setup` is a shell command run in the new worktree. `env` is extra environment for the agent. Setup does not run when you start a session on an existing orphaned worktree.
+`copy` lists globs of files copied from the main worktree into a new worktree. `link` lists paths (files or directories, not globs) symlinked from the main worktree. `setup` is a shell command run in the new worktree. `env` is extra environment for the agent. Setup does not run when you start a session on an existing orphaned worktree.
 
 ## tmux options and your tmux.conf
 

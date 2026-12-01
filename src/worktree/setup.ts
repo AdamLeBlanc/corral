@@ -12,6 +12,15 @@ async function exists(p: string): Promise<boolean> {
   }
 }
 
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** `data/` and `data` name the same path; a trailing separator breaks symlink(). */
+const stripTrailingSep = (p: string): string => p.replace(/[\\/]+$/, '');
+
+/**
+ * Copies `copy` globs and symlinks `link` paths from the main worktree. Never throws for a single entry:
+ * entries that already exist or are missing are listed in `skipped`, and failures as `<entry> (<error>)`.
+ */
 export async function runWorktreeSetup(
   mainPath: string,
   newPath: string,
@@ -22,26 +31,40 @@ export async function runWorktreeSetup(
   const skipped: string[] = [];
 
   if (cfg.copy.length > 0) {
-    const matches = await glob(cfg.copy, { cwd: mainPath, dot: true, onlyFiles: true, followSymbolicLinks: false, ignore: ['.git/**'] });
+    let matches: string[] = [];
+    try {
+      matches = await glob(cfg.copy, { cwd: mainPath, dot: true, onlyFiles: true, followSymbolicLinks: false, ignore: ['.git/**'] });
+    } catch (e) {
+      skipped.push(...cfg.copy.map((g) => `${g} (${errText(e)})`));
+    }
     for (const rel of matches) {
-      const dest = path.join(newPath, rel);
-      if (await exists(dest)) continue;
-      await fs.mkdir(path.dirname(dest), { recursive: true });
-      await fs.copyFile(path.join(mainPath, rel), dest);
-      copied.push(rel);
+      try {
+        const dest = path.join(newPath, rel);
+        if (await exists(dest)) continue;
+        await fs.mkdir(path.dirname(dest), { recursive: true });
+        await fs.copyFile(path.join(mainPath, rel), dest);
+        copied.push(rel);
+      } catch (e) {
+        skipped.push(`${rel} (${errText(e)})`);
+      }
     }
   }
 
-  for (const rel of cfg.link) {
-    const src = path.join(mainPath, rel);
-    const dest = path.join(newPath, rel);
-    if ((await exists(dest)) || !(await exists(src))) {
-      skipped.push(rel);
-      continue;
+  for (const entry of cfg.link) {
+    const rel = stripTrailingSep(entry);
+    try {
+      const src = path.join(mainPath, rel);
+      const dest = path.join(newPath, rel);
+      if (rel === '' || (await exists(dest)) || !(await exists(src))) {
+        skipped.push(rel || entry);
+        continue;
+      }
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.symlink(src, dest);
+      linked.push(rel);
+    } catch (e) {
+      skipped.push(`${rel} (${errText(e)})`);
     }
-    await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.symlink(src, dest);
-    linked.push(rel);
   }
   return { copied, linked, skipped };
 }

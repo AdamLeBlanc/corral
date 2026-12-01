@@ -37,6 +37,29 @@ describe('runWorktreeSetup', () => {
   });
 });
 
+describe('trailing separators and per-entry errors', () => {
+  it("links 'data/' as data (trailing slash stripped)", async () => {
+    const main = await makeRepo();
+    await writeIn(main, 'data/x.bin', 'x');
+    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const r = await runWorktreeSetup(main, target, { copy: [], link: ['data/'], setup: '', env: {} });
+    expect(r).toEqual({ copied: [], linked: ['data'], skipped: [] });
+    expect(await readlink(join(target, 'data'))).toBe(join(main, 'data'));
+  });
+
+  it('records a failing entry in skipped and carries on with the rest', async () => {
+    const main = await makeRepo();
+    await writeIn(main, 'a/inner', 'x');
+    await writeIn(main, 'b/inner', 'y');
+    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    await writeIn(target, 'a', 'a plain file where a directory is needed');
+    const r = await runWorktreeSetup(main, target, { copy: [], link: ['a/inner', 'b'], setup: '', env: {} });
+    expect(r.linked).toEqual(['b']);
+    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped[0]).toMatch(/^a\/inner \(.+\)$/);
+  });
+});
+
 describe('copy symlinks', () => {
   it('does not follow symlinked directories', async () => {
     const main = await makeRepo();

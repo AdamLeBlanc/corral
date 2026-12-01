@@ -186,9 +186,14 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
       await addWorktree(target.repo, {
         path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
       });
-      const res = await runWorktreeSetup(target.repo, target.worktreePath, cfg);
-      if (res.skipped.length > 0) {
-        void vscode.window.showInformationMessage(`Worktree setup skipped: ${res.skipped.join(', ')}`);
+      // Setup problems never abort the launch: the worktree exists and the agent can still start.
+      try {
+        const res = await runWorktreeSetup(target.repo, target.worktreePath, cfg);
+        if (res.skipped.length > 0) {
+          void vscode.window.showInformationMessage(`Worktree setup skipped: ${res.skipped.join(', ')}`);
+        }
+      } catch (e) {
+        void vscode.window.showWarningMessage(`Worktree setup failed: ${errText(e)}. Launching the session anyway.`);
       }
     }
     const req: LaunchRequest = {

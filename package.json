@@ -716,7 +716,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Globs of files symlinked from the main worktree into new worktrees."
+              "description": "Paths (files or directories, not globs) symlinked from the main worktree into new worktrees."
             },
             "setup": {
               "type": "string",
