@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Provider } from '../../src/config/providers';
-import { createManagedSession, restoreSession, type LauncherDeps, type LaunchRequest } from '../../src/services/sessionLauncher';
+import { createManagedSession, relaunchAgent, restoreSession, type LauncherDeps, type LaunchRequest } from '../../src/services/sessionLauncher';
 import { Registry } from '../../src/state/registry';
 import { TmuxClient } from '../../src/tmux/client';
 import { cleanupRepos, makeRepo } from '../helpers/git';
@@ -129,5 +129,34 @@ describe('restoreSession', () => {
       const sid = await restoreSession(d, entry, fake);
       expect(sid).toBe(first.sessionId);
       expect((await c.snapshot()).sessions).toHaveLength(1);
+    }));
+});
+
+describe('relaunchAgent', () => {
+  it('respawns a dead agent pane, falling back to a fresh launch when resume fails', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const p: Provider = {
+        ...fake,
+        args: ['-c', 'if [ "$1" = resume ]; then exit 1; fi; echo fresh; sleep 60', 'sh'],
+        resumeArgs: ['resume'],
+      };
+      const first = await createManagedSession(d, req({ provider: p, gpu: { mode: 'none' } }));
+      // Wait until the first (non-resume) agent is running, then kill it so the pane is dead.
+      await capture(c, first.sessionId, 'fresh');
+      await c.run(['set-option', '-t', first.sessionId, 'remain-on-exit', 'on']);
+      const pane0 = (await c.snapshot()).panes.find((x) => x.sessionId === first.sessionId && x.isAgent)!;
+      await c.run(['respawn-pane', '-k', '-t', pane0.id, 'sh', '-c', 'exit 3']);
+      for (let i = 0; i < 50; i++) {
+        const dead = (await c.snapshot()).panes.find((x) => x.id === pane0.id)?.dead;
+        if (dead) break;
+        await wait(100);
+      }
+      expect((await c.snapshot()).panes.find((x) => x.id === pane0.id)!.dead).toBe(true);
+      await relaunchAgent(d, pane0.id, p, { atmId: first.atmId, sessionName: 'my_sess' });
+      const out = await capture(c, first.sessionId, 'fresh');
+      expect(out).toContain('fresh');
+      const pane = (await c.snapshot()).panes.find((x) => x.id === pane0.id)!;
+      expect(pane.dead).toBe(false);
     }));
 });

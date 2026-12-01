@@ -14,6 +14,7 @@ const STATUS_ICON: Record<AgentStatus, () => vscode.ThemeIcon> = {
 };
 
 function sessionContext(s: SessionView): string {
+  if (s.managed && s.status === 'exited' && s.agentPaneId) return 'session.managed.exited';
   return `session.${s.managed ? 'managed' : 'unmanaged'}${s.pinned ? '.pinned' : ''}`;
 }
 
@@ -47,6 +48,29 @@ export class SessionsView implements vscode.TreeDataProvider<SessionsNode>, vsco
         if (e.element.kind === 'other') void this.workspaceState.update(OTHER_EXPANDED_KEY, false);
       }),
     );
+  }
+
+  getParent(n: SessionsNode): SessionsNode | undefined {
+    const m = this.refresher.current;
+    switch (n.kind) {
+      case 'restorableEntry':
+        return { kind: 'restorable', entries: m.restorable };
+      case 'window':
+      case 'pane':
+        return { kind: 'session', s: n.s };
+      case 'session':
+        return n.s.related ? undefined : { kind: 'other', sessions: m.sessions.filter((s) => !s.related), waiting: 0 };
+      default:
+        return undefined;
+    }
+  }
+
+  /** Focuses the view and expands the Restorable group. */
+  async revealRestorable(): Promise<void> {
+    await vscode.commands.executeCommand('agentTmux.sessions.focus');
+    const entries = this.refresher.current.restorable;
+    if (entries.length === 0) return;
+    await this.treeView.reveal({ kind: 'restorable', entries }, { expand: true, focus: true, select: false });
   }
 
   dispose(): void {

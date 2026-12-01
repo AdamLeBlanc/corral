@@ -7,9 +7,9 @@ import { GitError, runGit } from '../git/exec';
 import { addWorktree, currentBranch, defaultBranch, defaultWorktreePath, listBranches } from '../git/worktrees';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
+import { launcherDeps } from '../services/launcherDeps';
 import { createManagedSession, type LaunchRequest } from '../services/sessionLauncher';
 import { getSettings } from '../settings';
-import { parseDefaultLine, type ParsedOption } from '../tmux/defaults';
 import { runWorktreeSetup } from '../worktree/setup';
 import {
   defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName, type GpuSelection,
@@ -191,15 +191,11 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
         void vscode.window.showInformationMessage(`Worktree setup skipped: ${res.skipped.join(', ')}`);
       }
     }
-    const defaults = settings.tmuxDefaults.map(parseDefaultLine).filter((o): o is ParsedOption => o !== null);
     const req: LaunchRequest = {
       provider, repo: target.repo, worktree: target.worktreePath, branch: target.branch, base: target.base,
       sessionName: name, gpu, extraEnv: cfg.env, runSetupCommand: target.isNew, setupCommand: cfg.setup,
     };
-    const { sessionId } = await createManagedSession(
-      { tmux: sv.tmux, registry: sv.registry, stateDir: sv.stateDir, notifierPath: sv.notifierPath, defaults, remoteControl: settings.remoteControl },
-      req,
-    );
+    const { sessionId } = await createManagedSession(launcherDeps(sv), req);
     // Look the session up directly: refreshNow may join a poll that began before the session existed.
     const created = (await sv.tmux.snapshot()).sessions.find((s) => s.id === sessionId);
     if (created) sv.terminals.openSession(created);

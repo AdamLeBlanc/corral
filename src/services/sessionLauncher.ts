@@ -3,6 +3,7 @@ import { buildLaunch, wrapInLoginShell, type LaunchContext, type Provider } from
 import { readUserCodexNotify } from '../config/codexNotify';
 import type { RegistryEntry } from '../model/types';
 import type { Registry } from '../state/registry';
+import type { TmuxPane, TmuxSnapshot } from '../tmux/types';
 import type { ParsedOption } from '../tmux/defaults';
 import { createSessionWithAgentWindow } from '../tmux/defaults';
 import { sanitizeSessionName, type TmuxClient } from '../tmux/client';
@@ -52,7 +53,7 @@ function buildEnv(d: LauncherDeps, r: LaunchRequest, atmId: string): Record<stri
 }
 
 async function buildAgentArgv(
-  d: LauncherDeps, r: LaunchRequest, atmId: string, sessionName: string, resume: boolean,
+  d: LauncherDeps, provider: Provider, atmId: string, sessionName: string, resume: boolean,
 ): Promise<string[]> {
   const ctx: LaunchContext = {
     notifierPath: d.notifierPath,
@@ -61,9 +62,9 @@ async function buildAgentArgv(
     sessionName,
     resume,
     remoteControl: d.remoteControl,
-    userCodexNotify: r.provider.hooks.type === 'codex-notify' ? await readUserCodexNotify(d.codexConfigPath) : null,
+    userCodexNotify: provider.hooks.type === 'codex-notify' ? await readUserCodexNotify(d.codexConfigPath) : null,
   };
-  return wrapInLoginShell(buildLaunch(r.provider, ctx), d.shell);
+  return wrapInLoginShell(buildLaunch(provider, ctx), d.shell);
 }
 
 async function uniqueSessionName(tmux: TmuxClient, raw: string): Promise<string> {
@@ -83,7 +84,7 @@ export async function createManagedSession(
   const atmId = o.id ?? (d.uuid ?? randomUUID)();
   const env = buildEnv(d, r, atmId);
   const name = await uniqueSessionName(d.tmux, r.sessionName);
-  const agentCommand = await buildAgentArgv(d, r, atmId, name, o.resume === true);
+  const agentCommand = await buildAgentArgv(d, r.provider, atmId, name, o.resume === true);
 
   const { sessionId } = await createSessionWithAgentWindow(d.tmux, {
     name, cwd: r.worktree, env, agentCommand, defaults: d.defaults,
@@ -125,20 +126,50 @@ export async function restoreSession(d: LauncherDeps, entry: RegistryEntry, prov
   };
   const { sessionId } = await createManagedSession(d, r, { resume: true, id: entry.id, createdAt: entry.createdAt });
 
+  await superviseResume(
+    d, provider, { atmId: entry.id, sessionName: entry.sessionName },
+    (snap) => snap.panes.find((p) => p.sessionId === sessionId && p.isAgent),
+  );
+  return sessionId;
+}
+
+export interface RelaunchContext {
+  atmId: string;
+  sessionName: string;
+}
+
+/**
+ * Watches a just-resumed agent pane. If it dies non-zero within the first seconds, respawns it with a
+ * fresh (non-resume) launch. Stops once the pane is stable, gone, or after a few seconds.
+ */
+async function superviseResume(
+  d: LauncherDeps, provider: Provider, ctx: RelaunchContext,
+  findPane: (snap: TmuxSnapshot) => TmuxPane | undefined,
+): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < RESTORE_MAX_MS) {
     const snap = await d.tmux.snapshot();
-    const pane = snap.panes.find((p) => p.sessionId === sessionId && p.isAgent);
-    if (!pane) break;
+    const pane = findPane(snap);
+    if (!pane) return;
     if (pane.dead) {
       if (pane.deadStatus !== 0) {
-        const name = snap.sessions.find((s) => s.id === sessionId)?.name ?? entry.sessionName;
-        await d.tmux.respawnPane(pane.id, await buildAgentArgv(d, r, entry.id, name, false));
+        const sessionName = snap.sessions.find((s) => s.id === pane.sessionId)?.name ?? ctx.sessionName;
+        await d.tmux.respawnPane(pane.id, await buildAgentArgv(d, provider, ctx.atmId, sessionName, false));
       }
-      break;
+      return;
     }
-    if (Date.now() - start >= RESTORE_STABLE_MS) break;
+    if (Date.now() - start >= RESTORE_STABLE_MS) return;
     await sleep(RESTORE_POLL_MS);
   }
-  return sessionId;
+}
+
+/**
+ * Restarts the agent in an existing (typically exited) agent pane, resuming its conversation, with the
+ * same fresh-start fallback as restoreSession.
+ */
+export async function relaunchAgent(d: LauncherDeps, paneId: string, provider: Provider, ctx: RelaunchContext): Promise<void> {
+  const snap = await d.tmux.snapshot();
+  const sessionName = snap.sessions.find((s) => s.id === snap.panes.find((p) => p.id === paneId)?.sessionId)?.name ?? ctx.sessionName;
+  await d.tmux.respawnPane(paneId, await buildAgentArgv(d, provider, ctx.atmId, sessionName, true));
+  await superviseResume(d, provider, ctx, (s) => s.panes.find((p) => p.id === paneId));
 }

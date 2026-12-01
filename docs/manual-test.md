@@ -71,3 +71,14 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 - Removing an orphaned or restorable worktree from the Worktrees view ("Remove Worktree" in its context menu) works, and its registry entries disappear. It is refused with "Kill its sessions first" while a session is live, and is not offered on the main worktree.
 - Delete a worktree directory by hand while its session runs: the views don't error, Changes is empty, and killing the session doesn't offer removal of the missing directory.
 - Status pruning: create `<stateDir>/status/stale-id.json`, reload the window; the file is gone, while status files of live and restorable sessions remain.
+
+## Reboot recovery
+
+1. Launch 2 managed sessions in different worktrees: one Claude, one Codex (give one a GPU selection so `CUDA_VISIBLE_DEVICES` is set). Exchange a message with each agent.
+2. Simulate a reboot with `tmux kill-server`.
+3. The notification "2 agent session(s) can be restored" appears once (not again until the window is reloaded), with "Restore all" and "Show". "Show" focuses the Sessions view and expands the `Restorable` group. The Worktrees view shows both worktrees as `⟲ restorable`.
+4. "Restore all" (notification, or the inline button on the `Restorable` group) shows a progress notification and brings both back in the same worktrees, with the previous conversation (`--continue` / `resume --last`), the same session names, and the same `CUDA_VISIBLE_DEVICES`.
+5. Kill the server again and use "Restore Session" on a single restorable entry (or on a restorable worktree): it comes back and its terminal opens. A provider removed from `agentTmux.providers` shows "Provider '<id>' is not configured" and doesn't stop other restores.
+6. Kill the server again and use "Dismiss" on one entry: it is removed with no confirmation and its worktree becomes orphaned.
+7. Exit an agent (`/exit`) in a live session: the session shows `exited` with a Restart Agent inline button. Restart resumes the conversation in the same pane.
+8. Rename a session, then `tmux kill-server`, then restore. It comes back with the new name.
