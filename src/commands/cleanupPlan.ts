@@ -10,6 +10,16 @@ export interface CleanupInput {
 
 export const SAFETY_UNKNOWN_WARNING = 'Could not check for uncommitted or unpushed work.';
 
+/**
+ * Warning for a prunable worktree, whose directory is already gone. Only the branch can lose work, and
+ * only when the user also deletes it, so the wording stays true whichever button is picked.
+ */
+export function branchWarning(unpushed: number | null): string | null {
+  if (unpushed === null) return 'Could not check for unpushed commits on the branch.';
+  if (unpushed === 0) return null;
+  return `If the branch is deleted, ${unpushed} unpushed commit(s) will be lost.`;
+}
+
 /** Whether to offer worktree removal, and the data-loss warning to show with it. */
 export function cleanupOptions(i: CleanupInput): { ask: boolean; warning: string | null } {
   const w = i.worktree;

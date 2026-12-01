@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TmuxClient, TmuxNotFoundError } from '../../../src/tmux/client';
 import { withTmux } from '../../helpers/tmux';
 
@@ -13,7 +13,16 @@ describe('TmuxClient snapshot', () => {
     withTmux(async (c) => {
       await c.run(['new-session', '-d', '-s', 'a.b:c d', '-c', '/tmp']);
       expect(await c.isServerRunning()).toBe(true);
-      const snap = await c.snapshot();
+      // pane_current_path comes from the pane's process cwd, which can lag behind new-session on a
+      // slow runner (CI saw the server's cwd instead), so poll until it settles rather than read once.
+      const snap = await vi.waitFor(
+        async () => {
+          const s = await c.snapshot();
+          expect(s.panes[0]?.currentPath).toBe('/tmp');
+          return s;
+        },
+        { timeout: 5000, interval: 50 },
+      );
       expect(snap.serverRunning).toBe(true);
       expect(snap.sessions).toHaveLength(1);
       expect(snap.sessions[0].name).toBe('a_b_c d'); // tmux 3.2a rewrites '.' and ':' in session names to '_'
@@ -22,7 +31,6 @@ describe('TmuxClient snapshot', () => {
       // window_activity is epoch seconds: within a minute of now.
       expect(Math.abs(snap.windows[0].activity - Date.now() / 1000)).toBeLessThan(60);
       expect(snap.panes.length).toBeGreaterThanOrEqual(1);
-      expect(snap.panes[0].currentPath).toBe('/tmp');
       expect(snap.panes[0].isAgent).toBe(false);
     }));
 

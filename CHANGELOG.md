@@ -8,6 +8,7 @@ The first public release, now called **Corral**. Round up your coding agents.
 - New logo and icons: a cowboy hat on a terminal prompt.
 - New agent session flow: remote branches without a local copy are offered, fetched when the picker opens.
 - Will be published to the VS Code Marketplace and Open VSX, with a `.vsix` on GitHub Releases. Odd minor versions (like 0.1.x) are pre-releases.
+- Removing a worktree with its branch no longer fails on unmerged branches, and a failed removal no longer leaves an orphaned session.
 
 Everything from 0.0.1, the first private build:
 

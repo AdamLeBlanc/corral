@@ -60,14 +60,14 @@ export async function addWorktree(
   await runGit(repo, args);
 }
 
-export async function removeWorktree(
-  repo: string,
-  path: string,
-  o: { force: boolean; deleteBranch?: string },
-): Promise<void> {
+export async function removeWorktree(repo: string, path: string, o: { force: boolean }): Promise<void> {
   if (existsSync(path)) await runGit(repo, ['worktree', 'remove', ...(o.force ? ['--force'] : []), path]);
   else await runGit(repo, ['worktree', 'prune']);
-  if (o.deleteBranch) await runGit(repo, ['branch', o.force ? '-D' : '-d', o.deleteBranch]);
+}
+
+/** Force-deletes a branch. Callers warn about unpushed commits first (see branchSafety). */
+export async function deleteBranch(repo: string, branch: string): Promise<void> {
+  await runGit(repo, ['branch', '-D', branch]);
 }
 
 async function refExists(repo: string, ref: string): Promise<boolean> {
@@ -105,6 +105,21 @@ export async function currentBranch(path: string): Promise<string | null> {
 export async function listBranches(repo: string): Promise<string[]> {
   const out = await runGit(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
   return out.split('\n').filter(Boolean);
+}
+
+/**
+ * Commits on a branch that its upstream (or, without one, the base) does not have. Works from the
+ * branch ref, so it still answers after the worktree directory is gone. Errors propagate.
+ */
+export async function branchSafety(repo: string, branch: string, base: string): Promise<{ unpushed: number }> {
+  let upstream: string | null = null;
+  try {
+    upstream = (await runGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `refs/heads/${branch}@{upstream}`])).trim();
+  } catch {
+    // no upstream configured
+  }
+  const unpushed = Number((await runGit(repo, ['rev-list', '--count', `${upstream ?? base}..refs/heads/${branch}`])).trim());
+  return { unpushed };
 }
 
 export async function worktreeSafety(path: string, base: string): Promise<{ dirty: number; unpushed: number }> {
