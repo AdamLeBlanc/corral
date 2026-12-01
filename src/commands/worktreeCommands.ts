@@ -71,10 +71,6 @@ export function registerWorktreeCommands(sv: Services, view: WorktreesView, stat
       const w = need(sv, n);
       if (w) view.toggleMode(w);
     }),
-    reg('corral.toggleFilesShowAll', (n?: Arg) => {
-      const w = need(sv, n);
-      if (w) view.toggleShowAll(w);
-    }),
     reg('corral.changeBase', async (n?: Arg) => {
       const w = need(sv, n);
       if (!w) return;

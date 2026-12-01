@@ -245,12 +245,6 @@
         "icon": "$(git-compare)"
       },
       {
-        "command": "corral.toggleFilesShowAll",
-        "title": "Toggle Files: Tracked / All",
-        "category": "Corral",
-        "icon": "$(eye)"
-      },
-      {
         "command": "corral.changeBase",
         "title": "Change Base Branch\u2026",
         "category": "Corral"
@@ -332,10 +326,6 @@
         },
         {
           "command": "corral.toggleChangesMode",
-          "when": "false"
-        },
-        {
-          "command": "corral.toggleFilesShowAll",
           "when": "false"
         },
         {
@@ -492,11 +482,6 @@
           "group": "1_changes@0"
         },
         {
-          "command": "corral.toggleFilesShowAll",
-          "when": "view == corral.worktrees && viewItem == files",
-          "group": "1_files@0"
-        },
-        {
           "command": "corral.openChange",
           "when": "view == corral.worktrees && viewItem == change",
           "group": "1_change@0"
@@ -581,11 +566,6 @@
         {
           "command": "corral.toggleChangesMode",
           "when": "view == corral.worktrees && viewItem == changes",
-          "group": "inline@0"
-        },
-        {
-          "command": "corral.toggleFilesShowAll",
-          "when": "view == corral.worktrees && viewItem == files",
           "group": "inline@0"
         },
         {

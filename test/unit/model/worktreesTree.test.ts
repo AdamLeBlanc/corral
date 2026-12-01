@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFileTree, buildWorktreesRoot, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
+  buildWorktreesRoot, ignoredSet, isIgnored, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
 } from '../../../src/model/worktreesTree';
 import type { AppModel, RepoView, SessionView, WorktreeState, WorktreeView } from '../../../src/model/types';
 
@@ -56,14 +56,19 @@ describe('worktrees tree', () => {
   });
 });
 
-describe('buildFileTree', () => {
-  it('sorts dirs before files, alphabetically', () => {
-    const t = buildFileTree(['b.txt', 'src/a.ts', 'src/lib/x.ts', 'a.txt']);
-    expect([...t.children!.keys()]).toEqual(['src', 'a.txt', 'b.txt']);
-    const src = t.children!.get('src')!;
-    expect([...src.children!.keys()]).toEqual(['lib', 'a.ts']);
-    expect(src.relPath).toBe('src');
-    expect(src.children!.get('lib')!.children!.get('x.ts')!.relPath).toBe('src/lib/x.ts');
-    expect(t.children!.get('a.txt')!.children).toBeNull();
+describe('ignored matching', () => {
+  const s = ignoredSet(['.env', 'node_modules/', 'src/', 'src/debug.log', 'a/b/']);
+  it('builds the set, keeping only folders git collapsed', () => {
+    expect([...s].sort()).toEqual(['.env', 'a/b', 'node_modules', 'src/debug.log']);
+  });
+  it('matches paths and their ancestors', () => {
+    expect(isIgnored('node_modules', s)).toBe(true);
+    expect(isIgnored('node_modules/pkg/x.js', s)).toBe(true);
+    expect(isIgnored('a/b/c', s)).toBe(true);
+    expect(isIgnored('src/debug.log', s)).toBe(true);
+    expect(isIgnored('src', s)).toBe(false);
+    expect(isIgnored('a', s)).toBe(false);
+    expect(isIgnored('.envrc', s)).toBe(false);
+    expect(isIgnored('node_modules2/x', s)).toBe(false);
   });
 });

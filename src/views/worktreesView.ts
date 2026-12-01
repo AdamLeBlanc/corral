@@ -1,20 +1,24 @@
-import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { aheadBehind, changedFiles, listTrackedAndUntracked, type ChangedFile } from '../git/changes';
+import { aheadBehind, changedFiles, listIgnored, type ChangedFile } from '../git/changes';
 import {
   buildWorktreesRoot, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
-  type FileTreeNode, type WorktreesNode,
+  type WorktreesNode,
 } from '../model/worktreesTree';
 import type { AgentStatus, AppModel, WorktreeView } from '../model/types';
 import type { Refresher } from '../services/refresher';
-import { ownerWorktree, WorktreeData, type ChangesMode, type WorktreeKey } from './worktreeData';
+import { entryUri, IgnoredDecorations } from './ignoredDecorations';
+import { shownOnExpand } from './expansion';
+import { listDir } from './listDir';
+import { ownerWorktree, WorktreeData, type ChangesMode, type FsEvent, type WorktreeKey } from './worktreeData';
 
 const WATCH_DEBOUNCE_MS = 1000;
 
 interface Watch {
   watcher: vscode.FileSystemWatcher;
   timer?: NodeJS.Timeout;
+  /** Events gathered during the current debounce window. */
+  events: FsEvent[];
 }
 
 const KIND_ICON: Record<ChangedFile['kind'], { id: string; color: string }> = {
@@ -42,28 +46,6 @@ function modelSignature(m: AppModel): string {
   );
 }
 
-async function walkAll(root: string): Promise<string[]> {
-  const out: string[] = [];
-  const walk = async (rel: string): Promise<void> => {
-    let entries;
-    try {
-      entries = await fs.readdir(path.join(root, rel), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (e.name !== '.git') await walk(r);
-      } else if (e.name !== '.git') {
-        out.push(r);
-      }
-    }
-  };
-  await walk('');
-  return out;
-}
-
 export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<WorktreesNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
@@ -71,15 +53,17 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
   private readonly disposables: vscode.Disposable[] = [];
 
   private readonly modes = new Map<string, ChangesMode>();
-  private readonly showAll = new Map<string, boolean>();
   private readonly watches = new Map<string, Watch>();
+  /** Worktrees the user left expanded (even if a collapsed repo hides them), and repos whose Orphaned group is. */
+  private readonly expanded = new Set<string>();
+  private readonly expandedGroups = new Set<string>();
   private readonly nodes = new Map<string, WorktreesNode>();
   private readonly data: WorktreeData;
   private signature = '';
 
   constructor(private readonly refresher: Refresher) {
     this.data = new WorktreeData(
-      { changedFiles, aheadBehind, listFiles: listTrackedAndUntracked, walkAll },
+      { changedFiles, aheadBehind, listIgnored, listDir },
       (p) => this.emitter.fire(this.nodes.get(p)),
     );
     this.treeView = vscode.window.createTreeView('corral.worktrees', { treeDataProvider: this });
@@ -87,20 +71,32 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     this.disposables.push(
       this.treeView,
       this.emitter,
+      vscode.window.registerFileDecorationProvider(new IgnoredDecorations()),
       refresher.onDidChange((m) => this.onModel(m)),
       refresher.onDidRefreshGit(() => {
         this.data.invalidateAll();
         this.emitter.fire(undefined);
       }),
       this.treeView.onDidExpandElement((e) => {
-        if (e.element.kind === 'worktree') this.watch(e.element.w);
+        const n = e.element;
+        if (n.kind === 'worktree') this.expanded.add(n.w.worktree.path);
+        else if (n.kind === 'orphanGroup') this.expandedGroups.add(n.repo);
+        for (const w of shownOnExpand(n, this.refresher.current, this.expanded, this.expandedGroups)) this.resume(w);
       }),
       this.treeView.onDidCollapseElement((e) => {
         const n = e.element;
-        if (n.kind === 'worktree') this.unwatch(n.w.worktree.path);
-        // Collapsing a container hides everything beneath it, so stop watching those worktrees too.
-        else if (n.kind === 'orphanGroup') n.items.forEach((w) => this.unwatch(w.worktree.path));
-        else if (n.kind === 'repo') n.r.worktrees.forEach((w) => this.unwatch(w.worktree.path));
+        const m = this.refresher.current;
+        if (n.kind === 'worktree') {
+          this.expanded.delete(n.w.worktree.path);
+          this.unwatch(n.w.worktree.path);
+        } else if (n.kind === 'orphanGroup') {
+          // Collapsing a container hides everything beneath it, so stop watching those worktrees too.
+          this.expandedGroups.delete(n.repo);
+          const r = m.repos.find((x) => x.root === n.repo);
+          r?.worktrees.filter((w) => w.state === 'orphaned').forEach((w) => this.unwatch(w.worktree.path));
+        } else if (n.kind === 'repo') {
+          m.repos.find((x) => x.root === n.r.root)?.worktrees.forEach((w) => this.unwatch(w.worktree.path));
+        }
       }),
       { dispose: () => [...this.watches.keys()].forEach((p) => this.unwatch(p)) },
     );
@@ -121,11 +117,6 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     this.emitter.fire(undefined);
   }
 
-  toggleShowAll(w: WorktreeView): void {
-    this.showAll.set(w.worktree.path, !this.showAll.get(w.worktree.path));
-    this.emitter.fire(undefined);
-  }
-
   /** Reveals and expands the worktree's Changes node. */
   async revealChanges(w: WorktreeView): Promise<void> {
     await vscode.commands.executeCommand('corral.worktrees.focus');
@@ -139,31 +130,45 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     for (const p of [...this.watches.keys()]) if (!live.has(p)) this.unwatch(p);
     this.data.forget(live);
     for (const p of [...this.nodes.keys()]) if (!live.has(p)) this.nodes.delete(p);
+    for (const p of [...this.expanded]) if (!live.has(p)) this.expanded.delete(p);
+    const roots = new Set(m.repos.map((r) => r.root));
+    for (const r of [...this.expandedGroups]) if (!roots.has(r)) this.expandedGroups.delete(r);
     const sig = modelSignature(m);
     if (sig === this.signature) return;
     this.signature = sig;
     this.emitter.fire(undefined);
   }
 
+  /** A worktree back in view: nothing watched it meanwhile, so reload what an agent may have changed, then watch. */
+  private resume(w: WorktreeView): void {
+    const p = w.worktree.path;
+    if (this.watches.has(p)) return;
+    this.data.invalidate(p);
+    const node = this.nodes.get(p);
+    if (node) this.emitter.fire(node);
+    this.watch(w);
+  }
+
   private watch(w: WorktreeView): void {
     const p = w.worktree.path;
     if (this.watches.has(p)) return;
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(p), '**'));
-    const entry: Watch = { watcher };
-    const onEvent = (uri: vscode.Uri): void => {
+    const entry: Watch = { watcher, events: [] };
+    const onEvent = (kind: FsEvent['kind']) => (uri: vscode.Uri): void => {
       if (/[\\/]\.git([\\/]|$)/.test(uri.fsPath)) return;
       // Events from nested worktrees (e.g. under .claude/worktrees) belong to those worktrees.
       if (ownerWorktree(uri.fsPath, this.knownPaths()) !== p) return;
+      entry.events.push({ kind, relPath: path.relative(p, uri.fsPath).split(path.sep).join('/') });
       if (entry.timer) clearTimeout(entry.timer);
       entry.timer = setTimeout(() => {
         entry.timer = undefined;
-        this.data.invalidate(p);
+        this.data.fsChanged(p, entry.events.splice(0));
         this.emitter.fire(this.nodes.get(p));
       }, WATCH_DEBOUNCE_MS);
     };
-    watcher.onDidCreate(onEvent);
-    watcher.onDidChange(onEvent);
-    watcher.onDidDelete(onEvent);
+    watcher.onDidCreate(onEvent('create'));
+    watcher.onDidChange(onEvent('change'));
+    watcher.onDidDelete(onEvent('delete'));
     this.watches.set(p, entry);
   }
 
@@ -199,9 +204,9 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         return c.files.map((f) => ({ kind: 'change', w: n.w, f, leftRef: c.leftRef }));
       }
       case 'files':
-        return this.dirChildren(n.w, await this.data.fileTree(n.w.worktree.path, this.showAll.get(n.w.worktree.path) === true));
+        return this.dirChildren(n.w, '');
       case 'dir':
-        return this.dirChildren(n.w, n.node);
+        return this.dirChildren(n.w, n.relPath);
       case 'sessions':
         return n.w.sessions.map((s) => ({ kind: 'session', s }));
       default:
@@ -209,10 +214,9 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     }
   }
 
-  private dirChildren(w: WorktreeView, node: FileTreeNode): WorktreesNode[] {
-    return [...(node.children?.values() ?? [])].map((c) =>
-      c.children ? { kind: 'dir', w, node: c } : { kind: 'file', w, relPath: c.relPath },
-    );
+  private async dirChildren(w: WorktreeView, rel: string): Promise<WorktreesNode[]> {
+    const entries = await this.data.dirEntries(w.worktree.path, rel);
+    return entries.map(({ relPath, isDir, ignored }) => ({ kind: isDir ? 'dir' : 'file', w, relPath, ignored }));
   }
 
   getParent(n: WorktreesNode): WorktreesNode | undefined {
@@ -239,10 +243,10 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         return { kind: 'changes', w: n.w };
       case 'dir':
       case 'file': {
-        const rel = n.kind === 'dir' ? n.node.relPath : n.relPath;
-        const i = rel.lastIndexOf('/');
+        const i = n.relPath.lastIndexOf('/');
         if (i < 0) return { kind: 'files', w: n.w };
-        return { kind: 'dir', w: n.w, node: { name: path.posix.basename(rel.slice(0, i)), relPath: rel.slice(0, i), children: new Map() } };
+        // Only the id matters to reveal (used on Changes, never on files), so the parent's dimming isn't looked up.
+        return { kind: 'dir', w: n.w, relPath: n.relPath.slice(0, i), ignored: false };
       }
       case 'session': {
         const w = m.repos.flatMap((r) => r.worktrees).find((x) => x.sessions.some((s) => s.session.id === n.s.session.id));
@@ -279,7 +283,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         this.nodes.set(w.worktree.path, n);
         const stats = this.data.stats(this.key(w), this.mode(w));
         item.description = worktreeDescription(w, stats);
-        if (!stats) this.data.loadStats(this.key(w), this.mode(w));
+        this.data.loadStats(this.key(w), this.mode(w)); // no-op when current; refreshes a stale value shown above
         item.tooltip = `${w.worktree.path}\nbase: ${w.base}`;
         item.iconPath = this.stateIcon(w);
         return item;
@@ -315,15 +319,14 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem('Files', C.Collapsed);
         item.id = `files:${n.w.worktree.path}`;
         item.contextValue = 'files';
-        item.description = this.showAll.get(n.w.worktree.path) ? 'all' : 'tracked';
         item.iconPath = new vscode.ThemeIcon('files');
         return item;
       }
       case 'dir': {
-        const item = new vscode.TreeItem(n.node.name, C.Collapsed);
-        item.id = `dir:${n.w.worktree.path}:${n.node.relPath}`;
+        const item = new vscode.TreeItem(path.posix.basename(n.relPath), C.Collapsed);
+        item.id = `dir:${n.w.worktree.path}:${n.relPath}`;
         item.contextValue = 'dir';
-        item.resourceUri = vscode.Uri.file(path.join(n.w.worktree.path, n.node.relPath));
+        item.resourceUri = entryUri(path.join(n.w.worktree.path, n.relPath), n.ignored);
         item.iconPath = vscode.ThemeIcon.Folder;
         return item;
       }
@@ -332,7 +335,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem(path.posix.basename(n.relPath), C.None);
         item.id = `file:${n.w.worktree.path}:${n.relPath}`;
         item.contextValue = 'file';
-        item.resourceUri = vscode.Uri.file(abs);
+        item.resourceUri = entryUri(abs, n.ignored);
         item.iconPath = vscode.ThemeIcon.File;
         item.command = { command: 'corral.openWorktreeFile', title: 'Open File', arguments: [n] };
         return item;

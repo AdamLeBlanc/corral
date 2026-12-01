@@ -17,7 +17,7 @@ import {
   repoRootOf,
   worktreeSafety,
 } from '../../../src/git/worktrees';
-import { changedFiles, listTrackedAndUntracked } from '../../../src/git/changes';
+import { changedFiles, listIgnored } from '../../../src/git/changes';
 import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
 
 afterEach(cleanupRepos);
@@ -63,7 +63,7 @@ describe('worktrees', () => {
     await addWorktree(repo, { path: wt, branch: 'gone', base: 'main', existingBranch: false });
     await rm(wt, { recursive: true });
     expect(await changedFiles(wt, { mode: 'branch', base: 'main' })).toEqual({ files: [], leftRef: 'HEAD' });
-    expect(await listTrackedAndUntracked(wt)).toEqual([]);
+    expect(await listIgnored(wt)).toEqual([]);
     expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 0 });
     expect((await listWorktrees(repo))[1].prunable).toBe(true);
     await removeWorktree(repo, wt, { force: true });

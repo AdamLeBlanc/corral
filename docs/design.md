@@ -192,7 +192,7 @@ The sidebar container has two views: **Sessions** (sessions → windows → pane
   - **Orphaned**: no live session and no registry entry, for example after you killed the session and kept the worktree, or created a worktree by hand. It stays visible, dimmed, with its own "Orphaned" filter/sort group so it isn't forgotten.
 - **Children of a worktree node:**
   - **Changes**: the diff list (see Diffs).
-  - **Files**: a browsable file tree of the worktree, read via `vscode.workspace.fs`. Clicking opens the file in a normal editor tab, so you can read *and* edit it. It respects `.gitignore` by default, with a toggle to show everything.
+  - **Files**: a browsable file tree of the worktree, read from disk. Clicking opens the file in a normal editor tab, so you can read *and* edit it. It shows everything on disk except `.git`, loading each folder when expanded; gitignored entries are dimmed.
   - **Sessions**: the attached sessions. Clicking opens or focuses each one.
 - **Actions on a worktree:** "New session here" (pick provider/GPU; skips worktree creation and setup), Open in new VS Code window, Add to workspace, Reveal in OS file manager, Copy path, Remove worktree (see Cleanup).
 - **Several sessions on one worktree** are allowed. For example, a Claude and a Codex session reviewing the same branch. The extension warns once when you launch a second agent on a worktree that already has one, because two agents editing the same files can collide.
