@@ -28,7 +28,7 @@ export type ParsedOption = {
 
 const SERVER_OPTIONS = new Set([
   'escape-time', 'extended-keys', 'terminal-features', 'terminal-overrides', 'set-clipboard',
-  'focus-events', 'buffer-limit', 'exit-empty', 'history-file',
+  'focus-events', 'buffer-limit', 'exit-empty', 'history-file', 'command-alias', 'user-keys',
 ]);
 const WINDOW_OPTIONS = new Set([
   'aggressive-resize', 'pane-border-status', 'pane-border-format', 'monitor-bell',
@@ -85,12 +85,48 @@ export function parseDefaultLine(line: string): ParsedOption | null {
   return { scope, name, value, append: flags.includes('a') };
 }
 
+/** Server options whose values are arrays: tmux splits an appended value on ',' and drops empty parts. */
+const ARRAY_OPTIONS = new Set(['terminal-features', 'terminal-overrides', 'command-alias', 'user-keys']);
+
+const SERVER_INIT = '@corral_server_init';
+/** A run that claimed the marker this long ago without finishing is taken to have died (reload, crash, kill). */
+export const SERVER_INIT_STALE_MS = 60_000;
+
 export async function applyServerDefaults(c: TmuxClient, opts: ParsedOption[]): Promise<void> {
-  if ((await c.getOption('global', undefined, '@corral_server_init')) !== null) return;
-  for (const o of opts.filter((x) => x.scope === 'server')) {
-    await c.setOption({ scope: 'server', name: o.name, value: o.value, append: o.append });
+  // The marker is 'pending:<epoch ms>' while a run applies the defaults and '1' once it has finished.
+  const marker = await c.getOption('global', undefined, SERVER_INIT);
+  if (marker === '1') return;
+  const pending = `pending:${Date.now()}`;
+  if (marker === null) {
+    // Claim first (set -o is atomic in the server), so two launches at the same moment don't both append.
+    // The loser goes on without waiting: the winner is applying the same server options.
+    if (!(await c.claimOption({ scope: 'global', name: SERVER_INIT, value: pending }))) return;
+  } else {
+    const since = /^pending:(\d+)$/.exec(marker);
+    if (since && Date.now() - Number(since[1]) < SERVER_INIT_STALE_MS) return; // another run is applying them
+    // A run that died mid-way, or a marker reset by hand: take over. Appends below skip entries already
+    // present, so finishing what an earlier run started is safe.
+    await c.setOption({ scope: 'global', name: SERVER_INIT, value: pending });
   }
-  await c.setOption({ scope: 'global', name: '@corral_server_init', value: '1' });
+  try {
+    for (const o of opts.filter((x) => x.scope === 'server')) {
+      let value = o.value;
+      if (o.append && ARRAY_OPTIONS.has(o.name)) {
+        // Appends aren't idempotent: skip entries already there (from ~/.tmux.conf, or a retry after a
+        // mid-way failure). Split the way tmux does; array options read back one entry per line.
+        const current = new Set(((await c.getOption('server', undefined, o.name)) ?? '').split('\n'));
+        const missing = [...new Set(o.value.split(','))].filter((part) => part !== '' && !current.has(part));
+        if (missing.length === 0) continue;
+        value = missing.join(',');
+      }
+      await c.setOption({ scope: 'server', name: o.name, value, append: o.append });
+    }
+    await c.setOption({ scope: 'global', name: SERVER_INIT, value: '1' });
+  } catch (e) {
+    // Release the claim so the next launch tries again.
+    await c.unsetOption('global', undefined, SERVER_INIT).catch(() => undefined);
+    throw e;
+  }
 }
 
 function shellQuote(s: string): string {

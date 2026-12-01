@@ -81,6 +81,14 @@ describe('TmuxClient operations', () => {
       expect(await c.getOption('pane', paneId, 'remain-on-exit')).toBe('on');
     }));
 
+  it('distinguishes an empty option from an unset one', () =>
+    withTmux(async (c) => {
+      await c.newSession({ name: NAME, cwd, env: {} });
+      expect(await c.getOption('global', undefined, '@corral_x')).toBeNull();
+      await c.setOption({ scope: 'global', name: '@corral_x', value: '' });
+      expect(await c.getOption('global', undefined, '@corral_x')).toBe('');
+    }));
+
   it('creates a grouped view session sharing windows', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
@@ -90,6 +98,18 @@ describe('TmuxClient operations', () => {
       const ids = (id: string) => snap.windows.filter((w) => w.sessionId === id).map((w) => w.id).sort();
       expect(ids(vid)).toEqual(ids(sid));
       expect(ids(vid).length).toBeGreaterThan(0);
+    }));
+
+  // Behaviour check only: tmux tries an exact name before a prefix, so this also passes with a plain
+  // `name:` target. The unit argv test is what guards the exact `=name:` target.
+  it('leaves a session whose name extends the view name untagged', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const other = await c.newSession({ name: `${NAME}-viewx`, cwd, env: {} });
+      const vid = await c.newGroupedSession({ groupTarget: sid, name: `${NAME}-v` });
+      const snap = await c.snapshot();
+      expect(snap.sessions.filter((s) => s.isView).map((s) => s.id)).toEqual([vid]);
+      expect(snap.sessions.find((s) => s.id === other)?.isView).toBe(false);
     }));
 
   it('respawns a dead pane', () =>
@@ -102,6 +122,56 @@ describe('TmuxClient operations', () => {
       await waitFor(async () => (await c.snapshot()).panes.find((p) => p.id === pane.id)?.dead === true);
       await c.respawnPane(pane.id, ['sh', '-c', 'sleep 30']);
       expect((await c.snapshot()).panes.find((p) => p.id === pane.id)?.dead).toBe(false);
+    }));
+
+  it('runs a session hook for new windows', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      await c.setHook(sid, 'after-new-window', 'set -w @corral_hooked 1');
+      const wid = await c.newWindow({ target: sid, cwd });
+      await waitFor(async () => (await c.getOption('window', wid, '@corral_hooked')) === '1');
+    }));
+
+  it('captures pane output', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const wid = await c.newWindow({ target: sid, cwd, command: ['sh', '-c', 'echo corral-capture-marker; sleep 30'] });
+      const paneId = (await c.snapshot()).panes.find((p) => p.windowId === wid)!.id;
+      await waitFor(async () => (await c.capturePane(paneId, 50)).includes('corral-capture-marker'));
+    }));
+
+  it('selects a window', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const first = (await c.snapshot()).windows.find((w) => w.sessionId === sid)!.id;
+      const second = await c.newWindow({ target: sid, cwd });
+      await c.selectWindow(first);
+      const snap = await c.snapshot();
+      expect(snap.windows.find((w) => w.id === first)?.active).toBe(true);
+      expect(snap.windows.find((w) => w.id === second)?.active).toBe(false);
+    }));
+
+  it('selects a pane', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const original = (await c.snapshot()).panes.find((p) => p.sessionId === sid)!.id;
+      const split = await c.splitPane({ target: original, direction: 'vertical', cwd });
+      await c.selectPane(original);
+      const snap = await c.snapshot();
+      expect(snap.panes.find((p) => p.id === original)?.active).toBe(true);
+      expect(snap.panes.find((p) => p.id === split)?.active).toBe(false);
+    }));
+
+  it('toggles pane zoom', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const original = (await c.snapshot()).panes.find((p) => p.sessionId === sid)!.id;
+      await c.splitPane({ target: original, direction: 'vertical', cwd });
+      const zoomed = async () => (await c.snapshot()).panes.find((p) => p.id === original)?.zoomed;
+      await c.toggleZoom(original);
+      expect(await zoomed()).toBe(true);
+      await c.toggleZoom(original);
+      expect(await zoomed()).toBe(false);
     }));
 
   it('kills a session', () =>

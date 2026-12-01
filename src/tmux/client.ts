@@ -10,17 +10,17 @@ export function sanitizeSessionName(raw: string): string {
 }
 
 function scopeArgs(scope: OptionScope, target: string | undefined): string[] {
+  if (scope === 'server') return ['-s'];
+  if (scope === 'global') return ['-g'];
+  // Without -t tmux falls back to "the current session", which is whatever it guesses.
+  if (!target) throw new Error(`tmux ${scope} option needs a target`);
   switch (scope) {
-    case 'server':
-      return ['-s'];
-    case 'global':
-      return ['-g'];
     case 'session':
-      return target ? ['-t', target] : [];
+      return ['-t', target];
     case 'window':
-      return ['-w', ...(target ? ['-t', target] : [])];
+      return ['-w', '-t', target];
     case 'pane':
-      return ['-p', ...(target ? ['-t', target] : [])];
+      return ['-p', '-t', target];
   }
 }
 
@@ -156,10 +156,25 @@ export class TmuxClient {
     await this.run(['set-option', ...(o.append ? ['-a'] : []), ...scopeArgs(o.scope, o.target), o.name, o.value]);
   }
 
+  /** Sets the option only if it is unset, atomically in the tmux server. Returns false if it was already set. */
+  async claimOption(o: { scope: OptionScope; target?: string; name: string; value: string }): Promise<boolean> {
+    try {
+      await this.run(['set-option', '-o', ...scopeArgs(o.scope, o.target), o.name, o.value]);
+      return true;
+    } catch (e) {
+      if (e instanceof TmuxError && /already set/.test(e.stderr)) return false;
+      throw e;
+    }
+  }
+
+  async unsetOption(scope: OptionScope, target: string | undefined, name: string): Promise<void> {
+    await this.run(['set-option', '-u', ...scopeArgs(scope, target), name]);
+  }
+
   async getOption(scope: OptionScope, target: string | undefined, name: string): Promise<string | null> {
     const out = await this.run(['show-options', '-qv', ...scopeArgs(scope, target), name]);
-    const value = out.replace(/\n$/, '');
-    return value === '' ? null : value;
+    // tmux prints nothing for an unset option and a bare newline for one set to ''.
+    return out === '' ? null : out.replace(/\n$/, '');
   }
 
   async setHook(sessionTarget: string, hookName: string, command: string): Promise<void> {
@@ -196,12 +211,12 @@ export class TmuxClient {
 
   async newGroupedSession(o: { groupTarget: string; name: string }): Promise<string> {
     // Single invocation so the view is never visible untagged. The id doesn't exist yet inside the
-    // chain, so the tag targets the new session by its name (tmux prefers exact matches; '=name' failed on 3.2a).
-    // Callers pass sanitized names.
+    // chain, so the tag targets the new session by name. tmux already tries an exact name before a prefix, so
+    // '=' only rules out a prefix match for good. '=name' fails on 3.2a, '=name:' works. Callers pass sanitized names.
     return this.runId([
       'new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name,
       ';',
-      'set-option', '-t', `${o.name}:`, '@corral_view', '1',
+      'set-option', '-t', `=${o.name}:`, '@corral_view', '1',
     ]);
   }
 
