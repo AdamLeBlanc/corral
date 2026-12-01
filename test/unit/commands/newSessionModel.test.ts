@@ -1,3 +1,4 @@
+import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
   defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName,
@@ -38,10 +39,15 @@ describe('gpuChoices', () => {
       { sessionName: 's4', env: {} },
     ]);
     expect(out.map((i) => i.label)).toEqual([
-      'All GPUs', '0: A100 — 10/80 MiB', '1: A100 — 0/80 MiB', 'No GPU', 'Custom…',
+      'All GPUs', 'GPU 0: A100 — 10/80 MiB', 'GPU 1: A100 — 0/80 MiB', 'CPU only', 'Custom…',
     ]);
-    expect(out[1].description).toBe('used by: s1');
-    expect(out[2].description).toBe('used by: s1, s2');
+    // Each item states the exact CUDA_VISIBLE_DEVICES it sets.
+    expect(out[0].description).toBe('CUDA_VISIBLE_DEVICES unset');
+    expect(out[1].description).toBe('CUDA_VISIBLE_DEVICES=0 · used by: s1');
+    expect(out[2].description).toBe('CUDA_VISIBLE_DEVICES=1 · used by: s1, s2');
+    expect(out[3].description).toBe('CUDA_VISIBLE_DEVICES empty: hides every GPU');
+    // QuickPick filters on labels: typing "gpu" must not surface the no-GPU choice.
+    expect(out[3].label.toLowerCase()).not.toContain('gpu');
     expect(out[0].value).toEqual({ mode: 'unset' });
     expect(out[1].value).toEqual({ mode: 'ids', ids: [0] });
     expect(out[3].value).toEqual({ mode: 'none' });
@@ -51,7 +57,16 @@ describe('gpuChoices', () => {
     const out = gpuChoices([{ index: 1, name: 'x', memUsedMiB: 0, memTotalMiB: 1 }], [
       { sessionName: 's', env: { CUDA_VISIBLE_DEVICES: '10,11' } },
     ]);
-    expect(out[1].description).toBeUndefined();
+    expect(out[1].description).toBe('CUDA_VISIBLE_DEVICES=1');
+  });
+});
+
+describe('gpuSummary', () => {
+  it('describes a session env', () => {
+    expect(gpuSummary({})).toBeUndefined();
+    expect(gpuSummary({ CUDA_VISIBLE_DEVICES: '' })).toBe('CPU only');
+    expect(gpuSummary({ CUDA_VISIBLE_DEVICES: '0' })).toBe('GPU 0');
+    expect(gpuSummary({ CUDA_VISIBLE_DEVICES: '0,2' })).toBe('GPU 0,2');
   });
 });
 

@@ -29,3 +29,10 @@ export function listGpus(): Promise<Gpu[]> {
     );
   });
 }
+
+/** Short GPU setting of a session env, for the Sessions view; undefined when unset (all GPUs). */
+export function gpuSummary(env: Record<string, string>): string | undefined {
+  const v = env.CUDA_VISIBLE_DEVICES;
+  if (v === undefined) return undefined;
+  return v.trim() === '' ? 'CPU only' : `GPU ${v}`;
+}

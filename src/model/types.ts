@@ -36,6 +36,8 @@ export interface SessionView {
   statusSince: number;
   waiting: boolean;
   agentPaneId: string | null;
+  /** GPU setting from the registry entry ("GPU 0", "CPU only"); undefined when unset or unknown. */
+  gpu?: string;
 }
 
 export type WorktreeState = 'main' | 'active' | 'restorable' | 'orphaned';

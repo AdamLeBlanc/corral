@@ -123,6 +123,14 @@ describe('buildAppModel', () => {
   });
 });
 
+describe('gpu', () => {
+  it('a managed session carries its GPU setting from the registry', () => {
+    const e = { ...entry('id1', REPO), env: { CUDA_VISIBLE_DEVICES: '0' } };
+    const m = buildAppModel(inputs({ sessions: [managed(1, REPO), managed(2, REPO)], panes: [pane(1, '$1'), pane(2, '$2')], registry: [e] }));
+    expect(m.sessions.map((s) => s.gpu)).toEqual(['GPU 0', undefined]);
+  });
+});
+
 describe('status across reloads and output changes (R14)', () => {
   const MIN = 60_000;
   const NOW = 100 * MIN;

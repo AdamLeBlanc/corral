@@ -1,6 +1,7 @@
 import type { Provider } from '../config/providers';
 import type { Worktree } from '../git/worktrees';
 import type { TmuxSnapshot } from '../tmux/types';
+import { gpuSummary } from '../env/gpu';
 import { isRelated } from './relatedness';
 import { isWaiting, resolveStatus, sinceHint, type FallbackSignal, type StatusTracker } from './status';
 import type { AppModel, RegistryEntry, RepoView, SessionView, StatusRecord, WorktreeState, WorktreeView } from './types';
@@ -57,6 +58,7 @@ export function buildAppModel(i: ModelInputs): AppModel {
         statusSince,
         waiting,
         agentPaneId: agentPane?.id ?? null,
+        gpu: id !== undefined ? gpuSummary(i.registry.find((e) => e.id === id)?.env ?? {}) : undefined,
       };
     });
 

@@ -25,7 +25,8 @@
 ## New agent session
 
 - Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @atm_provider` is correct.
-- Run `echo $CUDA_VISIBLE_DEVICES` in a "shell beside agent" pane: it matches the GPU pick (unset for "All GPUs", empty for "No GPU"). GPU items show `used by: <session>` for GPUs claimed by other sessions.
+- The GPU picker states the exact value of each item ("CUDA_VISIBLE_DEVICES unset", "=0", "empty: hides every GPU"), and typing "gpu" in it does not bring up "CPU only". GPU items show `used by: <session>` for GPUs claimed by other sessions.
+- Run `printenv CUDA_VISIBLE_DEVICES; echo "exit=$?"` in a "shell beside agent" pane: it matches the pick (exit=1 for "All GPUs", an empty line and exit=0 for "CPU only", the index for a GPU). The session's description in the Sessions view shows `GPU 0` or `CPU only` (nothing for "All GPUs").
 - Start from an orphaned worktree (listed first, described `orphaned`): no setup runs and no files are copied.
 - Start a second agent on the same worktree: a modal warns, and "Launch anyway" proceeds.
 - "Choose base…" asks for a base branch; plain "New worktree…" uses the current branch. Escape at any step creates nothing.
@@ -41,6 +42,8 @@
 - With `agentTmux.attention.includeUnrelated` off, an unrelated waiting session is not counted, notified or opened by Ctrl+Alt+N; turning it on includes them.
 
 ## Human check: provider fallback patterns (needs authenticated CLIs)
+
+Done on 2026-12-01 for claude 2.1.333 and codex-cli 0.172.0: fixtures are in `test/unit/fixtures/` and `test/unit/config/waitingPatterns.test.ts` checks them. Repeat after a CLI update that changes its prompts.
 
 Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 

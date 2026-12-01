@@ -23,6 +23,7 @@ function sessionDescription(s: SessionView): string | undefined {
   if (s.status === 'idle') parts.push('done');
   const tags = s.session.tags;
   if (s.managed && tags) parts.push(`${tags.provider} · ${tags.branch}`);
+  if (s.gpu) parts.push(s.gpu);
   return parts.length ? parts.join(' · ') : undefined;
 }
 

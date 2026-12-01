@@ -48,20 +48,22 @@ export interface GpuChoice {
 
 /** `used by` source: the registry's env for a session holds CUDA_VISIBLE_DEVICES. */
 export function gpuChoices(gpus: Gpu[], sessions: Array<{ sessionName: string; env: Record<string, string> }>): GpuChoice[] {
-  const usedBy = (index: number): string | undefined => {
+  const usedBy = (index: number): string[] => {
     const names = sessions
       .filter((s) => (s.env.CUDA_VISIBLE_DEVICES ?? '').split(',').some((x) => x.trim() === String(index)))
       .map((s) => s.sessionName);
-    return names.length > 0 ? `used by: ${names.join(', ')}` : undefined;
+    return names.length > 0 ? [`used by: ${names.join(', ')}`] : [];
   };
+  // Every item states the exact CUDA_VISIBLE_DEVICES it sets. The no-GPU label avoids the word "GPU",
+  // because QuickPick filters on labels and would otherwise float it to the top when typing "gpu".
   return [
-    { label: 'All GPUs', value: { mode: 'unset' } },
+    { label: 'All GPUs', description: 'CUDA_VISIBLE_DEVICES unset', value: { mode: 'unset' } },
     ...gpus.map((g) => ({
-      label: `${g.index}: ${g.name} — ${g.memUsedMiB}/${g.memTotalMiB} MiB`,
-      description: usedBy(g.index),
+      label: `GPU ${g.index}: ${g.name} — ${g.memUsedMiB}/${g.memTotalMiB} MiB`,
+      description: [`CUDA_VISIBLE_DEVICES=${g.index}`, ...usedBy(g.index)].join(' · '),
       value: { mode: 'ids', ids: [g.index] } as GpuSelection,
     })),
-    { label: 'No GPU', value: { mode: 'none' } },
+    { label: 'CPU only', description: 'CUDA_VISIBLE_DEVICES empty: hides every GPU', value: { mode: 'none' } },
     { label: 'Custom…', description: 'comma-separated indices', value: 'custom' },
   ];
 }
