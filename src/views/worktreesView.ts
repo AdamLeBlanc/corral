@@ -7,6 +7,7 @@ import {
 } from '../model/worktreesTree';
 import type { AgentStatus, AppModel, WorktreeView } from '../model/types';
 import type { Refresher } from '../services/refresher';
+import { entryUri, IgnoredDecorations } from './ignoredDecorations';
 import { listDir } from './listDir';
 import { ownerWorktree, WorktreeData, type ChangesMode, type WorktreeKey } from './worktreeData';
 
@@ -64,6 +65,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     this.disposables.push(
       this.treeView,
       this.emitter,
+      vscode.window.registerFileDecorationProvider(new IgnoredDecorations()),
       refresher.onDidChange((m) => this.onModel(m)),
       refresher.onDidRefreshGit(() => {
         this.data.invalidateAll();
@@ -293,7 +295,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem(path.posix.basename(n.relPath), C.Collapsed);
         item.id = `dir:${n.w.worktree.path}:${n.relPath}`;
         item.contextValue = 'dir';
-        item.resourceUri = vscode.Uri.file(path.join(n.w.worktree.path, n.relPath));
+        item.resourceUri = entryUri(path.join(n.w.worktree.path, n.relPath), n.ignored);
         item.iconPath = vscode.ThemeIcon.Folder;
         return item;
       }
@@ -302,7 +304,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem(path.posix.basename(n.relPath), C.None);
         item.id = `file:${n.w.worktree.path}:${n.relPath}`;
         item.contextValue = 'file';
-        item.resourceUri = vscode.Uri.file(abs);
+        item.resourceUri = entryUri(abs, n.ignored);
         item.iconPath = vscode.ThemeIcon.File;
         item.command = { command: 'corral.openWorktreeFile', title: 'Open File', arguments: [n] };
         return item;
