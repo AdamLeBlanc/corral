@@ -19,7 +19,157 @@
   "activationEvents": [
     "onStartupFinished"
   ],
-  "contributes": {},
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agentTmux",
+          "title": "Agent tmux",
+          "icon": "$(server-process)"
+        }
+      ]
+    },
+    "views": {
+      "agentTmux": [
+        {
+          "id": "agentTmux.sessions",
+          "name": "Sessions"
+        },
+        {
+          "id": "agentTmux.worktrees",
+          "name": "Worktrees"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "agentTmux.refresh",
+        "title": "Refresh",
+        "category": "Agent tmux",
+        "icon": "$(refresh)"
+      }
+    ],
+    "configuration": {
+      "title": "Agent tmux Manager",
+      "properties": {
+        "agentTmux.tmuxPath": {
+          "type": "string",
+          "default": "tmux",
+          "description": "Path to the tmux executable."
+        },
+        "agentTmux.pollIntervalMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 250,
+          "description": "How often (ms) tmux sessions and agent status are polled."
+        },
+        "agentTmux.stateDir": {
+          "type": "string",
+          "default": "",
+          "description": "State directory. Empty uses $XDG_STATE_HOME/agent-tmux (default ~/.local/state/agent-tmux)."
+        },
+        "agentTmux.worktreeRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Parent directory for new worktrees. Empty places them next to the repository in <repo>.worktrees."
+        },
+        "agentTmux.tmuxDefaults": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "set -g mouse on",
+            "set -g history-limit 100000",
+            "set -g base-index 1",
+            "set -g renumber-windows on",
+            "set -sg escape-time 10",
+            "set -g default-terminal \"tmux-256color\"",
+            "set -g status-right '#S  %H:%M'",
+            "set -g set-clipboard on",
+            "set -s extended-keys on",
+            "set -as terminal-features ',xterm*:extkeys'",
+            "set -as terminal-features ',xterm*:RGB'",
+            "set -g focus-events on",
+            "setw -g aggressive-resize on",
+            "set -g pane-border-status top",
+            "set -g pane-border-format ' #P #{pane_current_command} '",
+            "setw -g monitor-bell on"
+          ],
+          "description": "tmux option lines applied when the extension creates sessions."
+        },
+        "agentTmux.providers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "default": [],
+          "description": "Custom or overriding agent providers (merged by id over the built-in claude and codex providers)."
+        },
+        "agentTmux.remoteControl": {
+          "type": "boolean",
+          "default": true,
+          "description": "Launch Claude with --remote-control so the session name shows on your phone."
+        },
+        "agentTmux.gpuPicker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer GPU selection when launching sessions."
+        },
+        "agentTmux.attention.silenceSeconds": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "description": "Seconds of unchanged output before an agent without hook data is considered idle."
+        },
+        "agentTmux.attention.notify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when an agent starts waiting on you."
+        },
+        "agentTmux.attention.includeUnrelated": {
+          "type": "boolean",
+          "default": false,
+          "description": "Count waiting sessions unrelated to this window in the badge and status bar."
+        },
+        "agentTmux.ctrlBPassthrough": {
+          "type": "boolean",
+          "default": true,
+          "description": "Send Ctrl+B to the terminal (the tmux prefix) instead of VS Code."
+        },
+        "agentTmux.worktreeSetup": {
+          "type": "object",
+          "scope": "resource",
+          "default": {
+            "copy": [],
+            "link": [],
+            "setup": ""
+          },
+          "properties": {
+            "copy": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Globs of files copied from the main worktree into new worktrees."
+            },
+            "link": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Globs of files symlinked from the main worktree into new worktrees."
+            },
+            "setup": {
+              "type": "string",
+              "description": "Shell command run in a new worktree after creation."
+            }
+          },
+          "description": "Per-repository worktree setup."
+        }
+      }
+    }
+  },
   "scripts": {
     "build": "node esbuild.mjs",
     "typecheck": "tsc --noEmit",

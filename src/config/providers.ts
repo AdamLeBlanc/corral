@@ -63,6 +63,40 @@ export function mergeProviders(builtins: Provider[], user: Partial<Provider>[]):
   return result;
 }
 
+const isStrArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const HOOK_TYPES: unknown[] = ['claude-settings', 'codex-notify', 'none'];
+
+/** Drops non-object entries and wrong-typed fields, so mergeProviders only sees well-typed data. */
+export function sanitizeProviders(raw: unknown): Partial<Provider>[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Partial<Provider>[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const p: Partial<Provider> = {};
+    for (const k of ['id', 'label', 'command'] as const) {
+      if (typeof r[k] === 'string') p[k] = r[k];
+    }
+    for (const k of ['args', 'newSessionArgs', 'resumeArgs', 'remoteControlArgs', 'waitingPatterns'] as const) {
+      if (isStrArray(r[k])) p[k] = r[k];
+    }
+    const env = r.env;
+    if (typeof env === 'object' && env !== null && !Array.isArray(env) && Object.values(env).every((v) => typeof v === 'string')) {
+      p.env = env as Record<string, string>;
+    }
+    const hooks = r.hooks as { type?: unknown } | null | undefined;
+    if (hooks && typeof hooks === 'object' && HOOK_TYPES.includes(hooks.type)) {
+      p.hooks = { type: hooks.type as HookType };
+    }
+    const transcript = r.transcript as { type?: unknown } | null | undefined;
+    if (transcript && typeof transcript === 'object' && typeof transcript.type === 'string') {
+      p.transcript = { type: transcript.type };
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 export interface LaunchContext {
   notifierPath: string;
   stateDir: string;

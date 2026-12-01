@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILTIN_PROVIDERS, buildLaunch, mergeProviders, wrapInLoginShell, type LaunchContext, type Provider } from '../../../src/config/providers';
+import { BUILTIN_PROVIDERS, buildLaunch, mergeProviders, sanitizeProviders, wrapInLoginShell, type LaunchContext, type Provider } from '../../../src/config/providers';
 
 const claude = BUILTIN_PROVIDERS.find((p) => p.id === 'claude')!;
 const codex = BUILTIN_PROVIDERS.find((p) => p.id === 'codex')!;
@@ -57,6 +57,24 @@ describe('mergeProviders', () => {
     expect(merged.find((p) => p.id === 'claude')!.command).toBe('claude');
     expect(merged.map((p) => p.id)).toEqual(['claude', 'codex', 'aider']);
     expect(merged[2]).toMatchObject({ command: 'aider', args: [], newSessionArgs: [], resumeArgs: [], env: {}, hooks: { type: 'none' }, waitingPatterns: [] });
+  });
+});
+
+describe('sanitizeProviders', () => {
+  it('drops non-objects and wrong-typed fields', () => {
+    const out = sanitizeProviders([
+      'x', null, 5, [],
+      { id: 'a', command: 'a', args: 'oops', newSessionArgs: ['ok'], env: { A: 1 }, hooks: { type: 'bad' }, waitingPatterns: ['p', 3] },
+      { id: 'b', command: 7, env: { A: 'b' }, hooks: { type: 'none' } },
+    ]);
+    expect(out).toEqual([
+      { id: 'a', command: 'a', newSessionArgs: ['ok'] },
+      { id: 'b', env: { A: 'b' }, hooks: { type: 'none' } },
+    ]);
+  });
+  it('non-array input -> []', () => {
+    expect(sanitizeProviders(undefined)).toEqual([]);
+    expect(sanitizeProviders({})).toEqual([]);
   });
 });
 

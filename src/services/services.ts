@@ -1,0 +1,17 @@
+import type { TmuxClient } from '../tmux/client';
+import type { Registry } from '../state/registry';
+import type { StatusStore } from '../state/status';
+import type { Settings } from '../settings';
+import type { Refresher } from './refresher';
+
+/** Shared objects created in activate(); later tasks register commands against this. */
+export interface Services {
+  tmux: TmuxClient;
+  status: StatusStore;
+  registry: Registry;
+  refresher: Refresher;
+  stateDir: string;
+  /** Installed copy of the notifier (<stateDir>/bin/notifier.sh), the path hooks must reference. */
+  notifierPath: string;
+  settings: () => Settings;
+}
