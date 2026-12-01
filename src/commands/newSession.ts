@@ -4,7 +4,7 @@ import { BUILTIN_PROVIDERS, mergeProviders, type Provider } from '../config/prov
 import { loadRepoConfig } from '../config/repoConfig';
 import { listGpus } from '../env/gpu';
 import { GitError, runGit } from '../git/exec';
-import { addWorktree, currentBranch, defaultWorktreePath, listBranches } from '../git/worktrees';
+import { addWorktree, currentBranch, defaultBranch, defaultWorktreePath, listBranches } from '../git/worktrees';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
 import { createManagedSession, type LaunchRequest } from '../services/sessionLauncher';
@@ -81,8 +81,10 @@ async function askBase(repo: string, branches: string[], current: string): Promi
 
 async function pickWorktree(sv: Services, repo: string): Promise<Target | undefined> {
   const rv = sv.refresher.current.repos.find((r) => r.root === repo);
+  const branches = await listBranches(repo).catch(() => [] as string[]);
   const choices = orderWorktreeChoices(
     (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
+    branches,
   );
   const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
   if (!pick) return undefined;
@@ -93,7 +95,12 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
       base: wv?.base ?? (await currentBranch(repo)) ?? 'HEAD', isNew: false, existingBranch: true,
     };
   }
-  const branches = await listBranches(repo).catch(() => [] as string[]);
+  if (pick.type === 'branch') {
+    return {
+      repo, worktreePath: defaultWorktreePath(repo, pick.branch, sv.settings().worktreeRoot), branch: pick.branch,
+      base: await defaultBranch(repo).catch(() => 'HEAD'), isNew: true, existingBranch: true,
+    };
+  }
   const branch = await askBranchName(repo, branches);
   if (!branch) return undefined;
   let base = (await currentBranch(repo)) ?? 'HEAD';
@@ -104,7 +111,7 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
   }
   return {
     repo, worktreePath: defaultWorktreePath(repo, branch, sv.settings().worktreeRoot), branch, base,
-    isNew: true, existingBranch: branches.includes(branch),
+    isNew: true, existingBranch: false,
   };
 }
 
@@ -193,10 +200,12 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
       { tmux: sv.tmux, registry: sv.registry, stateDir: sv.stateDir, notifierPath: sv.notifierPath, defaults, remoteControl: settings.remoteControl },
       req,
     );
+    // Look the session up directly: refreshNow may join a poll that began before the session existed.
+    const created = (await sv.tmux.snapshot()).sessions.find((s) => s.id === sessionId);
+    if (created) sv.terminals.openSession(created);
+    else void vscode.window.showWarningMessage('The new session was created but could not be found in tmux to open.');
     await sv.refresher.refreshNow();
     await sv.refresher.refreshGit();
-    const created = sv.refresher.current.sessions.find((s) => s.session.id === sessionId);
-    if (created) sv.terminals.openSession(created.session);
   } catch (e) {
     void vscode.window.showErrorMessage(`New agent session failed: ${errText(e)}`);
   }

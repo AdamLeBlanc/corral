@@ -8,6 +8,7 @@ import type { LaunchRequest } from '../services/sessionLauncher';
 export type WorktreeChoice =
   | { type: 'new'; label: string; description?: string }
   | { type: 'newWithBase'; label: string; description?: string }
+  | { type: 'branch'; label: string; description?: string; branch: string }
   | { type: 'existing'; label: string; description?: string; path: string; branch: string | null };
 
 export interface WorktreeLike {
@@ -17,7 +18,7 @@ export interface WorktreeLike {
 }
 
 /** New, choose-base, then orphaned non-main, other non-main, and finally main. */
-export function orderWorktreeChoices(worktrees: WorktreeLike[]): WorktreeChoice[] {
+export function orderWorktreeChoices(worktrees: WorktreeLike[], branches: string[] = []): WorktreeChoice[] {
   const existing = (w: WorktreeLike): WorktreeChoice => ({
     type: 'existing',
     label: w.branch ?? basename(w.path),
@@ -32,6 +33,9 @@ export function orderWorktreeChoices(worktrees: WorktreeLike[]): WorktreeChoice[
     ...rest.filter((w) => w.state === 'orphaned').map(existing),
     ...rest.filter((w) => w.state !== 'orphaned').map(existing),
     ...worktrees.filter((w) => w.state === 'main').map(existing),
+    ...branches
+      .filter((b) => !worktrees.some((w) => w.branch === b))
+      .map((b): WorktreeChoice => ({ type: 'branch', label: `$(git-branch) ${b}`, description: 'existing branch', branch: b })),
   ];
 }
 

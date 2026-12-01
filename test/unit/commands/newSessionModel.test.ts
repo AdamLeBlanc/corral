@@ -78,3 +78,16 @@ describe('validateNewBranchName', () => {
     expect(validateNewBranchName('b', ['a'])).toBeNull();
   });
 });
+
+describe('orderWorktreeChoices with branches', () => {
+  it('appends local branches without a worktree after the worktrees', () => {
+    const out = orderWorktreeChoices(
+      [{ path: '/r', branch: 'main', state: 'main' }, { path: '/r.worktrees/a', branch: 'a', state: 'active' }],
+      ['main', 'a', 'b', 'c'],
+    );
+    expect(out.map((i) => i.label)).toEqual([
+      '$(add) New worktree…', '$(git-branch) Choose base…', 'a', 'main', '$(git-branch) b', '$(git-branch) c',
+    ]);
+    expect(out[4]).toMatchObject({ type: 'branch', branch: 'b', description: 'existing branch' });
+  });
+});
