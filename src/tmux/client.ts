@@ -196,12 +196,12 @@ export class TmuxClient {
 
   async newGroupedSession(o: { groupTarget: string; name: string }): Promise<string> {
     // Single invocation so the view is never visible untagged. The id doesn't exist yet inside the
-    // chain, so the tag targets the new session by its name (tmux prefers exact matches; '=name' failed on 3.2a).
+    // chain, so the tag targets the new session by its exact name: '=name' fails on 3.2a, '=name:' works.
     // Callers pass sanitized names.
     return this.runId([
       'new-session', '-d', '-P', '-F', '#{session_id}', '-t', o.groupTarget, '-s', o.name,
       ';',
-      'set-option', '-t', `${o.name}:`, '@corral_view', '1',
+      'set-option', '-t', `=${o.name}:`, '@corral_view', '1',
     ]);
   }
 

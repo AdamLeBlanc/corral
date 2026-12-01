@@ -100,6 +100,16 @@ describe('TmuxClient operations', () => {
       expect(ids(vid).length).toBeGreaterThan(0);
     }));
 
+  it('tags only the new view when another session name shares its prefix', () =>
+    withTmux(async (c) => {
+      const sid = await c.newSession({ name: NAME, cwd, env: {} });
+      const other = await c.newSession({ name: `${NAME}-viewx`, cwd, env: {} });
+      const vid = await c.newGroupedSession({ groupTarget: sid, name: `${NAME}-v` });
+      const snap = await c.snapshot();
+      expect(snap.sessions.filter((s) => s.isView).map((s) => s.id)).toEqual([vid]);
+      expect(snap.sessions.find((s) => s.id === other)?.isView).toBe(false);
+    }));
+
   it('respawns a dead pane', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
