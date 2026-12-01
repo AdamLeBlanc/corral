@@ -51,12 +51,8 @@
       {
         "command": "agentTmux.openSession",
         "title": "Open Session",
-        "category": "Agent tmux"
-      },
-      {
-        "command": "agentTmux.openWindowInOwnTerminal",
-        "title": "Open Window in Own Terminal",
-        "category": "Agent tmux"
+        "category": "Agent tmux",
+        "icon": "$(link-external)"
       },
       {
         "command": "agentTmux.sendPrefix",
@@ -66,6 +62,88 @@
       {
         "command": "agentTmux.sendKeys",
         "title": "Send Keys to Terminal",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.renameSession",
+        "title": "Rename Session",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.renameWindow",
+        "title": "Rename Window",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.newWindow",
+        "title": "New Window",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.newWindowInTerminal",
+        "title": "New Window in Own Terminal",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.openWindowInTerminal",
+        "title": "Open Window in Own Terminal",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.selectWindow",
+        "title": "Select Window",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.killWindow",
+        "title": "Kill Window",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.splitHorizontal",
+        "title": "Split Pane Horizontally",
+        "category": "Agent tmux",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "agentTmux.splitVertical",
+        "title": "Split Pane Vertically",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.selectPane",
+        "title": "Select Pane",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.zoomPane",
+        "title": "Toggle Pane Zoom",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.killPane",
+        "title": "Kill Pane",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.shellBesideAgent",
+        "title": "Open Shell Beside Agent",
+        "category": "Agent tmux",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "agentTmux.adoptSession",
+        "title": "Adopt Session as Managed",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.pinSession",
+        "title": "Pin Session",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.unpinSession",
+        "title": "Unpin Session",
         "category": "Agent tmux"
       }
     ],
@@ -81,6 +159,115 @@
         {
           "command": "agentTmux.sendKeys",
           "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "agentTmux.renameSession",
+          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "group": "1_session@0"
+        },
+        {
+          "command": "agentTmux.newWindow",
+          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "group": "1_session@1"
+        },
+        {
+          "command": "agentTmux.newWindowInTerminal",
+          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "group": "1_session@2"
+        },
+        {
+          "command": "agentTmux.shellBesideAgent",
+          "when": "view == agentTmux.sessions && viewItem == session.managed",
+          "group": "1_session@3"
+        },
+        {
+          "command": "agentTmux.adoptSession",
+          "when": "view == agentTmux.sessions && viewItem =~ /^session\\.unmanaged/",
+          "group": "2_manage@0"
+        },
+        {
+          "command": "agentTmux.pinSession",
+          "when": "view == agentTmux.sessions && viewItem == session.unmanaged",
+          "group": "2_manage@1"
+        },
+        {
+          "command": "agentTmux.unpinSession",
+          "when": "view == agentTmux.sessions && viewItem == session.unmanaged.pinned",
+          "group": "2_manage@2"
+        },
+        {
+          "command": "agentTmux.openWindowInTerminal",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@0"
+        },
+        {
+          "command": "agentTmux.selectWindow",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@1"
+        },
+        {
+          "command": "agentTmux.renameWindow",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@2"
+        },
+        {
+          "command": "agentTmux.splitHorizontal",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@3"
+        },
+        {
+          "command": "agentTmux.splitVertical",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@4"
+        },
+        {
+          "command": "agentTmux.killWindow",
+          "when": "view == agentTmux.sessions && viewItem == window",
+          "group": "1_window@5"
+        },
+        {
+          "command": "agentTmux.selectPane",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "1_pane@0"
+        },
+        {
+          "command": "agentTmux.zoomPane",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "1_pane@1"
+        },
+        {
+          "command": "agentTmux.splitHorizontal",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "1_pane@2"
+        },
+        {
+          "command": "agentTmux.splitVertical",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "1_pane@3"
+        },
+        {
+          "command": "agentTmux.killPane",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "1_pane@4"
+        }
+      ],
+      "view/item/inline": [
+        {
+          "command": "agentTmux.shellBesideAgent",
+          "when": "view == agentTmux.sessions && viewItem == session.managed",
+          "group": "inline@0"
+        },
+        {
+          "command": "agentTmux.openSession",
+          "when": "view == agentTmux.sessions && viewItem =~ /^session\\./",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentTmux.splitHorizontal",
+          "when": "view == agentTmux.sessions && viewItem == pane",
+          "group": "inline@0"
         }
       ]
     },
