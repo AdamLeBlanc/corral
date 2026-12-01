@@ -100,6 +100,8 @@ describe('TmuxClient operations', () => {
       expect(ids(vid).length).toBeGreaterThan(0);
     }));
 
+  // Behaviour check only: tmux tries an exact name before a prefix, so this also passes with a plain
+  // `name:` target. The unit argv test is what guards the exact `=name:` target.
   it('leaves a session whose name extends the view name untagged', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });

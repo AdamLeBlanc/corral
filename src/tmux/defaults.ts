@@ -115,7 +115,7 @@ export async function applyServerDefaults(c: TmuxClient, opts: ParsedOption[]): 
         // Appends aren't idempotent: skip entries already there (from ~/.tmux.conf, or a retry after a
         // mid-way failure). Split the way tmux does; array options read back one entry per line.
         const current = new Set(((await c.getOption('server', undefined, o.name)) ?? '').split('\n'));
-        const missing = o.value.split(',').filter((part) => part !== '' && !current.has(part));
+        const missing = [...new Set(o.value.split(','))].filter((part) => part !== '' && !current.has(part));
         if (missing.length === 0) continue;
         value = missing.join(',');
       }

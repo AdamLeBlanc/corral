@@ -84,6 +84,14 @@ describe('tmux defaults', () => {
       expect(tf.match(/extkeys/g)).toHaveLength(1);
     }));
 
+  it('appends an entry repeated within one value only once', () =>
+    withTmux(async (c) => {
+      await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
+      await applyServerDefaults(c, [parseDefaultLine("set -as terminal-overrides ',q*:Tc,q*:Tc'")!]);
+      const lines = (await c.getOption('server', undefined, 'terminal-overrides'))!.split('\n');
+      expect(lines.filter((l) => l === 'q*:Tc')).toHaveLength(1);
+    }));
+
   it('finishes a run that was interrupted mid-way (stale pending marker)', () =>
     withTmux(async (c) => {
       await c.run(['start-server', ';', 'new-session', '-d', '-s', 'keepalive']);
