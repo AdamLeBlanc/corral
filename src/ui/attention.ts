@@ -56,18 +56,15 @@ export class AttentionUi implements vscode.Disposable {
     const plan = planAttention(m.sessions, this.seen, settings.includeUnrelated, m.tmuxAvailable && m.serverRunning);
     this.seen = plan.seen;
     for (const s of plan.notify) {
-      if (this.isBeingWatched(s)) void this.ackAndRefresh(s);
+      if (this.deps.terminals.watchedSessionId() === s.session.id) void this.ackSession(s);
       else if (settings.notify) void this.notify(s);
     }
   }
 
-  private isBeingWatched(s: SessionView): boolean {
-    return vscode.window.state.focused && this.deps.terminals.focusedSessionId() === s.session.id;
-  }
-
-  private async ackAndRefresh(s: SessionView): Promise<void> {
+  /** The one ack path: acknowledges a waiting managed session, then refreshes. No-op otherwise. */
+  async ackSession(s: SessionView): Promise<void> {
     const id = s.session.tags?.id;
-    if (!s.managed || !id) return;
+    if (!s.managed || !s.waiting || !id) return;
     await this.deps.status.ack(id).catch(() => undefined);
     await this.deps.refresher.refreshNow();
   }
@@ -75,12 +72,16 @@ export class AttentionUi implements vscode.Disposable {
   private async notify(s: SessionView): Promise<void> {
     const text = s.status === 'needs-attention' ? 'needs your input' : 'finished — your turn';
     const pick = await vscode.window.showInformationMessage(`${s.session.name}: ${text}`, 'Open');
-    if (pick === 'Open') this.deps.terminals.openSession(s.session);
+    if (pick !== 'Open') return;
+    this.deps.terminals.openSession(s.session);
+    // Re-read: the session may have changed (or been acked) while the notification was up.
+    const current = this.deps.refresher.current.sessions.find((x) => x.session.id === s.session.id);
+    if (current) await this.ackSession(current);
   }
 
   private onFocus(tmuxSessionId: string): void {
     const s = this.deps.refresher.current.sessions.find((x) => x.session.id === tmuxSessionId);
-    if (s?.managed && s.waiting) void this.ackAndRefresh(s);
+    if (s) void this.ackSession(s);
   }
 
   private nextWaiting(): void {
@@ -91,5 +92,6 @@ export class AttentionUi implements vscode.Disposable {
     }
     this.lastOpenedId = next.session.id;
     this.deps.terminals.openSession(next.session);
+    void this.ackSession(next);
   }
 }

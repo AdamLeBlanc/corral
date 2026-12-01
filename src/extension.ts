@@ -13,6 +13,7 @@ import { resolveStateDir } from './state/paths';
 import { Registry } from './state/registry';
 import { StatusStore } from './state/status';
 import type { SessionsNode } from './model/sessionsTree';
+import type { SessionView } from './model/types';
 import { TerminalManager } from './terminals/terminals';
 import { TmuxClient } from './tmux/client';
 import { AttentionUi } from './ui/attention';
@@ -64,16 +65,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     terminals,
     refresher.onDidChange(() => void terminals.adopt()),
     vscode.commands.registerCommand('agentTmux.openSession', async (node?: SessionsNode) => {
+      let opened: SessionView | undefined;
       if (node?.kind === 'session') {
-        terminals.openSession(node.s.session);
+        opened = node.s;
       } else if (node?.kind === 'window' || node?.kind === 'pane') {
         await tmux.selectWindow(node.w.id).catch(() => undefined);
-        terminals.openSession(node.s.session);
+        opened = node.s;
       } else if (!node) {
         const items = refresher.current.sessions.map((s) => ({ label: s.session.name, s }));
-        const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Open tmux session' });
-        if (pick) terminals.openSession(pick.s.session);
+        opened = (await vscode.window.showQuickPick(items, { placeHolder: 'Open tmux session' }))?.s;
       }
+      if (!opened) return;
+      terminals.openSession(opened.session);
+      await attention.ackSession(opened);
     }),
     ...registerTmuxControls(services),
     ...registerCleanup(services),

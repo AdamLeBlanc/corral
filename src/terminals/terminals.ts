@@ -18,6 +18,8 @@ export class TerminalManager implements vscode.Disposable {
   private readonly focusEmitter = new vscode.EventEmitter<string>();
   readonly onDidFocusSession = this.focusEmitter.event;
   private readonly disposables: vscode.Disposable[] = [this.focusEmitter];
+  /** Session last reported through onDidFocusSession, so it fires once per watching episode. */
+  private lastWatched: string | null = null;
 
   constructor(
     private readonly tmux: TmuxClient,
@@ -25,7 +27,10 @@ export class TerminalManager implements vscode.Disposable {
   ) {
     this.disposables.push(
       vscode.window.onDidCloseTerminal((t) => this.onClosed(t)),
-      vscode.window.onDidChangeActiveTerminal((t) => this.onActive(t)),
+      vscode.window.onDidChangeActiveTerminal(() => this.updateFocus()),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.updateFocus()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.updateFocus()),
+      vscode.window.onDidChangeWindowState(() => this.updateFocus()),
     );
     void this.initPrefixKey();
     this.setFocusedKey(false);
@@ -66,7 +71,7 @@ export class TerminalManager implements vscode.Disposable {
       const match = matchAdoptions([t.name], sessions)[0];
       if (match) this.entries.set(t, { sessionId: match.sessionId, viewId: match.viewId });
     }
-    this.onActive(vscode.window.activeTerminal);
+    this.updateFocus();
   }
 
   private findPlain(sessionId: string): vscode.Terminal | undefined {
@@ -84,7 +89,7 @@ export class TerminalManager implements vscode.Disposable {
     const survivor = vscode.window.terminals.find((x) => x.name === PREFIX + s.name && !this.entries.has(x));
     if (survivor) {
       this.entries.set(survivor, { sessionId: s.id });
-      this.onActive(vscode.window.activeTerminal);
+      this.updateFocus();
       survivor.show();
       return survivor;
     }
@@ -121,15 +126,31 @@ export class TerminalManager implements vscode.Disposable {
     });
   }
 
+  /** Session of the most recently focused tmux terminal (a command-target fallback, not proof it is on screen). */
   focusedSessionId(): string | null {
     const t = vscode.window.activeTerminal;
     return (t && this.entries.get(t)?.sessionId) || null;
   }
 
-  private onActive(t: vscode.Terminal | undefined): void {
+  /** Session whose terminal is the active terminal and also the active tab of the active editor group. */
+  visibleSessionId(): string | null {
+    const t = vscode.window.activeTerminal;
     const entry = t && this.entries.get(t);
-    this.setFocusedKey(!!entry);
-    if (entry) this.focusEmitter.fire(entry.sessionId);
+    if (!entry) return null;
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    return tab?.input instanceof vscode.TabInputTerminal && tab.label === t.name ? entry.sessionId : null;
+  }
+
+  /** Session the user is watching: its terminal is visible and the window has focus. */
+  watchedSessionId(): string | null {
+    return vscode.window.state.focused ? this.visibleSessionId() : null;
+  }
+
+  private updateFocus(): void {
+    this.setFocusedKey(this.visibleSessionId() !== null);
+    const watched = this.watchedSessionId();
+    if (watched !== null && watched !== this.lastWatched) this.focusEmitter.fire(watched);
+    this.lastWatched = watched;
   }
 
   private onClosed(t: vscode.Terminal): void {
