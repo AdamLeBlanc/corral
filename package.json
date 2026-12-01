@@ -47,8 +47,43 @@
         "title": "Refresh",
         "category": "Agent tmux",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "agentTmux.openSession",
+        "title": "Open Session",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.openWindowInOwnTerminal",
+        "title": "Open Window in Own Terminal",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.sendPrefix",
+        "title": "Send tmux Prefix (Ctrl+B)",
+        "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.sendKeys",
+        "title": "Send Keys to Terminal",
+        "category": "Agent tmux"
       }
     ],
+    "keybindings": [
+      {
+        "key": "ctrl+b",
+        "command": "agentTmux.sendPrefix",
+        "when": "terminalFocus && agentTmux.tmuxTerminalFocused && agentTmux.prefixIsCtrlB && config.agentTmux.ctrlBPassthrough"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "agentTmux.sendKeys",
+          "when": "false"
+        }
+      ]
+    },
     "configuration": {
       "title": "Agent tmux Manager",
       "properties": {

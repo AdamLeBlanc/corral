@@ -67,6 +67,7 @@ export class SessionsView implements vscode.TreeDataProvider<SessionsNode>, vsco
         item.iconPath = STATUS_ICON[n.s.status]();
         item.description = sessionDescription(n.s);
         item.tooltip = n.s.session.path;
+        item.command = { command: 'agentTmux.openSession', title: 'Open Session', arguments: [n] };
         return item;
       }
       case 'window': {

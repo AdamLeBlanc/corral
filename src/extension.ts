@@ -7,6 +7,8 @@ import { installNotifier } from './state/notifierInstall';
 import { resolveStateDir } from './state/paths';
 import { Registry } from './state/registry';
 import { StatusStore } from './state/status';
+import type { SessionsNode } from './model/sessionsTree';
+import { TerminalManager } from './terminals/terminals';
 import { TmuxClient } from './tmux/client';
 import { SessionsView } from './views/sessionsView';
 
@@ -36,7 +38,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   const refresher = new Refresher({ tmux, status, registry, workspaceState: context.workspaceState, settings: getSettings, log });
-  services = { tmux, status, registry, refresher, stateDir, notifierPath, settings: getSettings };
+  const terminals = new TerminalManager(tmux, settings.tmuxPath);
+  services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, settings: getSettings };
 
   const sessionsView = new SessionsView(refresher, context.workspaceState);
   const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(stateDir), 'status/*'));
@@ -44,6 +47,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     sessionsView,
+    terminals,
+    refresher.onDidChange(() => void terminals.adopt()),
+    vscode.commands.registerCommand('agentTmux.openSession', async (node?: SessionsNode) => {
+      if (node?.kind === 'session') {
+        terminals.openSession(node.s.session);
+      } else if (node?.kind === 'window' || node?.kind === 'pane') {
+        await tmux.selectWindow(node.w.id).catch(() => undefined);
+        terminals.openSession(node.s.session);
+      } else if (!node) {
+        const items = refresher.current.sessions.map((s) => ({ label: s.session.name, s }));
+        const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Open tmux session' });
+        if (pick) terminals.openSession(pick.s.session);
+      }
+    }),
+    vscode.commands.registerCommand('agentTmux.openWindowInOwnTerminal', async (node?: SessionsNode) => {
+      if (node?.kind === 'window' || node?.kind === 'pane') await terminals.openWindowInOwnTerminal(node.s.session, node.w.id);
+    }),
+    vscode.commands.registerCommand('agentTmux.sendPrefix', () =>
+      vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: '\u0002' }),
+    ),
+    vscode.commands.registerCommand('agentTmux.sendKeys', (args?: { text?: string }) =>
+      vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: args?.text ?? '' }),
+    ),
     watcher,
     watcher.onDidCreate(onStatusFile),
     watcher.onDidChange(onStatusFile),
@@ -59,6 +85,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   refresher.start();
+  void terminals.adopt();
 }
 
 export function deactivate(): void {
