@@ -1,0 +1,48 @@
+export interface AtmTags {
+  id: string;
+  provider: string;
+  worktree: string;
+  repo: string;
+  branch: string;
+  base: string;
+}
+
+export interface TmuxSession {
+  id: string;
+  name: string;
+  path: string;
+  attached: number;
+  activity: number;
+  tags: AtmTags | null;
+  isView: boolean;
+}
+
+export interface TmuxWindow {
+  id: string;
+  sessionId: string;
+  index: number;
+  name: string;
+  active: boolean;
+  bell: boolean;
+}
+
+export interface TmuxPane {
+  id: string;
+  windowId: string;
+  sessionId: string;
+  index: number;
+  active: boolean;
+  currentCommand: string;
+  currentPath: string;
+  dead: boolean;
+  deadStatus: number | null;
+  zoomed: boolean;
+  isAgent: boolean;
+}
+
+export interface TmuxSnapshot {
+  serverRunning: boolean;
+  sessions: TmuxSession[];
+  windows: TmuxWindow[];
+  panes: TmuxPane[];
+}
