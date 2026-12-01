@@ -60,7 +60,8 @@ describe('createManagedSession', () => {
       expect(await capture(c, r.sessionId, 'started')).toContain('started');
       const e = await d.registry.get('id-1');
       expect(e).toMatchObject({ id: 'id-1', sessionName: 'my-sess', provider: 'fake' });
-      expect(e!.env.PROV).toBe('p');
+      expect(e!.env).toEqual({ CUDA_VISIBLE_DEVICES: '1' });
+      expect(env).toContain('PROV=p');
     }));
 
   it('suffixes duplicate session names', () =>
@@ -98,5 +99,35 @@ describe('restoreSession', () => {
       expect(out).toContain('fresh');
       const pane = (await c.snapshot()).panes.find((x) => x.sessionId === sid && x.isAgent)!;
       expect(pane.dead).toBe(false);
+    }));
+
+  it('recomputes ATM/provider env, keeps user env and createdAt', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const first = await createManagedSession(d, req({ gpu: { mode: 'ids', ids: [2] }, extraEnv: { MINE: 'x' } }));
+      const entry = (await d.registry.get(first.atmId))!;
+      expect(entry.env).toEqual({ CUDA_VISIBLE_DEVICES: '2', MINE: 'x' });
+      await c.killSession(first.sessionId);
+      const newState = await mkdtemp(join(tmpdir(), 'atm-launch2-'));
+      const sid = await restoreSession({ ...d, stateDir: newState }, { ...entry, createdAt: 12345 }, { ...fake, env: { PROV: 'new' } });
+      const env = await c.run(['show-environment', '-t', sid]);
+      expect(env).toContain(`ATM_STATE_DIR=${newState}`);
+      expect(env).toContain('ATM_ID=id-1');
+      expect(env).toContain('PROV=new');
+      expect(env).toContain('CUDA_VISIBLE_DEVICES=2');
+      expect(env).toContain('MINE=x');
+      const after = (await d.registry.get(first.atmId))!;
+      expect(after.createdAt).toBe(12345);
+      expect(after.env).toEqual({ CUDA_VISIBLE_DEVICES: '2', MINE: 'x' });
+    }));
+
+  it('does not relaunch a live id', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const first = await createManagedSession(d, req());
+      const entry = (await d.registry.get(first.atmId))!;
+      const sid = await restoreSession(d, entry, fake);
+      expect(sid).toBe(first.sessionId);
+      expect((await c.snapshot()).sessions).toHaveLength(1);
     }));
 });

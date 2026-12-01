@@ -22,7 +22,7 @@ export async function runWorktreeSetup(
   const skipped: string[] = [];
 
   if (cfg.copy.length > 0) {
-    const matches = await glob(cfg.copy, { cwd: mainPath, dot: true, onlyFiles: true, ignore: ['.git/**'] });
+    const matches = await glob(cfg.copy, { cwd: mainPath, dot: true, onlyFiles: true, followSymbolicLinks: false, ignore: ['.git/**'] });
     for (const rel of matches) {
       const dest = path.join(newPath, rel);
       if (await exists(dest)) continue;

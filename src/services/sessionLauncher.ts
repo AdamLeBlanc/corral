@@ -39,11 +39,16 @@ const RESTORE_MAX_MS = 5000;
 /** A resumed agent that has stayed alive this long is considered healthy. */
 const RESTORE_STABLE_MS = 3000;
 
-function buildEnv(d: LauncherDeps, r: LaunchRequest, atmId: string): Record<string, string> {
-  const env: Record<string, string> = { ATM_ID: atmId, ATM_STATE_DIR: d.stateDir };
+/** The env that is persisted and re-applied on restore: GPU choice plus the request's own env. */
+function userEnv(r: LaunchRequest): Record<string, string> {
+  const env: Record<string, string> = {};
   if (r.gpu.mode === 'none') env.CUDA_VISIBLE_DEVICES = '';
   else if (r.gpu.mode === 'ids') env.CUDA_VISIBLE_DEVICES = r.gpu.ids.join(',');
-  return { ...env, ...r.provider.env, ...r.extraEnv };
+  return { ...env, ...r.extraEnv };
+}
+
+function buildEnv(d: LauncherDeps, r: LaunchRequest, atmId: string): Record<string, string> {
+  return { ATM_ID: atmId, ATM_STATE_DIR: d.stateDir, ...r.provider.env, ...userEnv(r) };
 }
 
 async function buildAgentArgv(
@@ -73,7 +78,7 @@ async function uniqueSessionName(tmux: TmuxClient, raw: string): Promise<string>
 export async function createManagedSession(
   d: LauncherDeps,
   r: LaunchRequest,
-  o: { resume?: boolean; id?: string } = {},
+  o: { resume?: boolean; id?: string; createdAt?: number } = {},
 ): Promise<{ sessionId: string; atmId: string }> {
   const atmId = o.id ?? (d.uuid ?? randomUUID)();
   const env = buildEnv(d, r, atmId);
@@ -96,7 +101,7 @@ export async function createManagedSession(
     }
     await d.registry.put({
       id: atmId, sessionName: name, provider: r.provider.id, worktree: r.worktree, repo: r.repo,
-      branch: r.branch, base: r.base, env, createdAt: Date.now(),
+      branch: r.branch, base: r.base, env: userEnv(r), createdAt: o.createdAt ?? Date.now(),
     });
   } catch (e) {
     await d.tmux.killSession(sessionId).catch(() => undefined);
@@ -112,11 +117,13 @@ const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
  * exits non-zero shortly after launch, its pane is respawned with a fresh (non-resume) launch.
  */
 export async function restoreSession(d: LauncherDeps, entry: RegistryEntry, provider: Provider): Promise<string> {
+  const live = (await d.tmux.snapshot()).sessions.find((s) => !s.isView && s.tags?.id === entry.id);
+  if (live) return live.id;
   const r: LaunchRequest = {
     provider, repo: entry.repo, worktree: entry.worktree, branch: entry.branch, base: entry.base,
     sessionName: entry.sessionName, gpu: { mode: 'unset' }, extraEnv: entry.env, runSetupCommand: false,
   };
-  const { sessionId } = await createManagedSession(d, r, { resume: true, id: entry.id });
+  const { sessionId } = await createManagedSession(d, r, { resume: true, id: entry.id, createdAt: entry.createdAt });
 
   const start = Date.now();
   while (Date.now() - start < RESTORE_MAX_MS) {

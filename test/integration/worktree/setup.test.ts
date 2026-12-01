@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, readlink } from 'node:fs/promises';
+import { lstat, mkdir, symlink, mkdtemp, readFile, readlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,6 +34,18 @@ describe('runWorktreeSetup', () => {
     await mkdir(join(target, 'data'));
     const r = await runWorktreeSetup(main, target, { copy: [], link: ['data'], setup: '', env: {} });
     expect(r).toEqual({ copied: [], linked: [], skipped: ['data'] });
+  });
+});
+
+describe('copy symlinks', () => {
+  it('does not follow symlinked directories', async () => {
+    const main = await makeRepo();
+    const outside = await mkdtemp(join(tmpdir(), 'atm-out-'));
+    await writeIn(outside, 'secret.env', 's');
+    await symlink(outside, join(main, 'linked'));
+    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const r = await runWorktreeSetup(main, target, { copy: ['**/*.env'], link: [], setup: '', env: {} });
+    expect(r.copied).toEqual([]);
   });
 });
 
