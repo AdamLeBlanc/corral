@@ -1,13 +1,13 @@
-import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { aheadBehind, changedFiles, listTrackedAndUntracked, type ChangedFile } from '../git/changes';
+import { aheadBehind, changedFiles, listIgnored, type ChangedFile } from '../git/changes';
 import {
   buildWorktreesRoot, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
-  type FileTreeNode, type WorktreesNode,
+  type WorktreesNode,
 } from '../model/worktreesTree';
 import type { AgentStatus, AppModel, WorktreeView } from '../model/types';
 import type { Refresher } from '../services/refresher';
+import { listDir } from './listDir';
 import { ownerWorktree, WorktreeData, type ChangesMode, type WorktreeKey } from './worktreeData';
 
 const WATCH_DEBOUNCE_MS = 1000;
@@ -42,28 +42,6 @@ function modelSignature(m: AppModel): string {
   );
 }
 
-async function walkAll(root: string): Promise<string[]> {
-  const out: string[] = [];
-  const walk = async (rel: string): Promise<void> => {
-    let entries;
-    try {
-      entries = await fs.readdir(path.join(root, rel), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (e.name !== '.git') await walk(r);
-      } else if (e.name !== '.git') {
-        out.push(r);
-      }
-    }
-  };
-  await walk('');
-  return out;
-}
-
 export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<WorktreesNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
@@ -71,7 +49,6 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
   private readonly disposables: vscode.Disposable[] = [];
 
   private readonly modes = new Map<string, ChangesMode>();
-  private readonly showAll = new Map<string, boolean>();
   private readonly watches = new Map<string, Watch>();
   private readonly nodes = new Map<string, WorktreesNode>();
   private readonly data: WorktreeData;
@@ -79,7 +56,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   constructor(private readonly refresher: Refresher) {
     this.data = new WorktreeData(
-      { changedFiles, aheadBehind, listFiles: listTrackedAndUntracked, walkAll },
+      { changedFiles, aheadBehind, listIgnored, listDir },
       (p) => this.emitter.fire(this.nodes.get(p)),
     );
     this.treeView = vscode.window.createTreeView('corral.worktrees', { treeDataProvider: this });
@@ -118,11 +95,6 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   toggleMode(w: WorktreeView): void {
     this.modes.set(w.worktree.path, this.mode(w) === 'branch' ? 'uncommitted' : 'branch');
-    this.emitter.fire(undefined);
-  }
-
-  toggleShowAll(w: WorktreeView): void {
-    this.showAll.set(w.worktree.path, !this.showAll.get(w.worktree.path));
     this.emitter.fire(undefined);
   }
 
@@ -199,9 +171,9 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         return c.files.map((f) => ({ kind: 'change', w: n.w, f, leftRef: c.leftRef }));
       }
       case 'files':
-        return this.dirChildren(n.w, await this.data.fileTree(n.w.worktree.path, this.showAll.get(n.w.worktree.path) === true));
+        return this.dirChildren(n.w, '');
       case 'dir':
-        return this.dirChildren(n.w, n.node);
+        return this.dirChildren(n.w, n.relPath);
       case 'sessions':
         return n.w.sessions.map((s) => ({ kind: 'session', s }));
       default:
@@ -209,10 +181,9 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     }
   }
 
-  private dirChildren(w: WorktreeView, node: FileTreeNode): WorktreesNode[] {
-    return [...(node.children?.values() ?? [])].map((c) =>
-      c.children ? { kind: 'dir', w, node: c } : { kind: 'file', w, relPath: c.relPath },
-    );
+  private async dirChildren(w: WorktreeView, rel: string): Promise<WorktreesNode[]> {
+    const entries = await this.data.dirEntries(w.worktree.path, rel);
+    return entries.map(({ relPath, isDir, ignored }) => ({ kind: isDir ? 'dir' : 'file', w, relPath, ignored }));
   }
 
   getParent(n: WorktreesNode): WorktreesNode | undefined {
@@ -239,10 +210,10 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         return { kind: 'changes', w: n.w };
       case 'dir':
       case 'file': {
-        const rel = n.kind === 'dir' ? n.node.relPath : n.relPath;
-        const i = rel.lastIndexOf('/');
+        const i = n.relPath.lastIndexOf('/');
         if (i < 0) return { kind: 'files', w: n.w };
-        return { kind: 'dir', w: n.w, node: { name: path.posix.basename(rel.slice(0, i)), relPath: rel.slice(0, i), children: new Map() } };
+        // Only the id matters to reveal (used on Changes, never on files), so the parent's dimming isn't looked up.
+        return { kind: 'dir', w: n.w, relPath: n.relPath.slice(0, i), ignored: false };
       }
       case 'session': {
         const w = m.repos.flatMap((r) => r.worktrees).find((x) => x.sessions.some((s) => s.session.id === n.s.session.id));
@@ -315,15 +286,14 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         const item = new vscode.TreeItem('Files', C.Collapsed);
         item.id = `files:${n.w.worktree.path}`;
         item.contextValue = 'files';
-        item.description = this.showAll.get(n.w.worktree.path) ? 'all' : 'tracked';
         item.iconPath = new vscode.ThemeIcon('files');
         return item;
       }
       case 'dir': {
-        const item = new vscode.TreeItem(n.node.name, C.Collapsed);
-        item.id = `dir:${n.w.worktree.path}:${n.node.relPath}`;
+        const item = new vscode.TreeItem(path.posix.basename(n.relPath), C.Collapsed);
+        item.id = `dir:${n.w.worktree.path}:${n.relPath}`;
         item.contextValue = 'dir';
-        item.resourceUri = vscode.Uri.file(path.join(n.w.worktree.path, n.node.relPath));
+        item.resourceUri = vscode.Uri.file(path.join(n.w.worktree.path, n.relPath));
         item.iconPath = vscode.ThemeIcon.Folder;
         return item;
       }

@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import type { ChangedFile } from '../git/changes';
-import { buildFileTree, type FileTreeNode, type WorktreeStats } from '../model/worktreesTree';
+import { ignoredSet, isIgnored, type DirEntry, type WorktreeStats } from '../model/worktreesTree';
 
 export type ChangesMode = 'branch' | 'uncommitted';
 
@@ -14,8 +14,18 @@ export interface ChangesResult {
 export interface GitFns {
   changedFiles(worktree: string, o: { mode: ChangesMode; base: string }): Promise<{ files: ChangedFile[]; leftRef: string }>;
   aheadBehind(worktree: string, base: string): Promise<{ ahead: number; behind: number }>;
-  listFiles(worktree: string): Promise<string[]>;
-  walkAll(worktree: string): Promise<string[]>;
+  listIgnored(worktree: string): Promise<string[]>;
+  listDir(worktree: string, rel: string): Promise<DirEntry[]>;
+}
+
+/** A folder entry with whether git ignores it (or a folder above it). */
+export type FileEntry = DirEntry & { ignored: boolean };
+
+/** One worktree's file data for one generation: the ignored set and the folders read so far. */
+interface FilesData {
+  key: string;
+  ignored: Promise<Set<string>>;
+  dirs: Map<string, Promise<FileEntry[]>>;
 }
 
 /** The inputs a worktree's cached data depends on. */
@@ -53,7 +63,7 @@ export class WorktreeData {
   private readonly changesCache = new Map<string, Cached<ChangesResult>>();
   private readonly statsCache = new Map<string, { key: string; value: WorktreeStats }>();
   private readonly statsPending = new Set<string>();
-  private readonly filesCache = new Map<string, Cached<FileTreeNode>>();
+  private readonly filesCache = new Map<string, FilesData>();
   private readonly errors = new Map<string, string>();
 
   /** onChange(path) fires when async data for that worktree arrived or its error state changed. */
@@ -139,13 +149,22 @@ export class WorktreeData {
     })().finally(() => this.statsPending.delete(pending));
   }
 
-  fileTree(p: string, showAll: boolean): Promise<FileTreeNode> {
-    const key = `${showAll}|${this.gen(p)}`;
-    const hit = this.filesCache.get(p);
-    if (hit?.key === key) return hit.value;
-    const list = showAll ? this.git.walkAll(p) : this.git.listFiles(p).catch(() => []);
-    const value = list.then(buildFileTree);
-    this.filesCache.set(p, { key, value });
-    return value;
+  /** The entries of one folder (rel = '' for the root), read on first use and cached until invalidated. */
+  dirEntries(p: string, rel: string): Promise<FileEntry[]> {
+    const key = this.gen(p);
+    let files = this.filesCache.get(p);
+    if (files?.key !== key) {
+      // A failed lookup only loses the dimming, never the tree.
+      files = { key, ignored: this.git.listIgnored(p).then(ignoredSet, () => new Set<string>()), dirs: new Map() };
+      this.filesCache.set(p, files);
+    }
+    let entries = files.dirs.get(rel);
+    if (!entries) {
+      entries = Promise.all([this.git.listDir(p, rel), files.ignored]).then(([list, set]) =>
+        list.map((e) => ({ ...e, ignored: isIgnored(e.relPath, set) })),
+      );
+      files.dirs.set(rel, entries);
+    }
+    return entries;
   }
 }

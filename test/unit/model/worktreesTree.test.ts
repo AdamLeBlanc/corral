@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFileTree, buildWorktreesRoot, ignoredSet, isIgnored, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
+  buildWorktreesRoot, ignoredSet, isIgnored, orphanLabel, repoChildren, worktreeChildren, worktreeDescription, worktreeLabel,
 } from '../../../src/model/worktreesTree';
 import type { AppModel, RepoView, SessionView, WorktreeState, WorktreeView } from '../../../src/model/types';
 
@@ -53,18 +53,6 @@ describe('worktrees tree', () => {
     expect(worktreeDescription(wv('a', 'restorable'), { changed: 3, ahead: 1, behind: 2 })).toBe('⟲ restorable · +3 ↑1 ↓2');
     expect(worktreeDescription(wv('a', 'orphaned'), { changed: 0, ahead: 0, behind: 0 })).toBe('○ orphaned · +0 ↑0 ↓0');
     expect(worktreeDescription(wv('m', 'main'), { changed: 2 })).toBe('main · +2');
-  });
-});
-
-describe('buildFileTree', () => {
-  it('sorts dirs before files, alphabetically', () => {
-    const t = buildFileTree(['b.txt', 'src/a.ts', 'src/lib/x.ts', 'a.txt']);
-    expect([...t.children!.keys()]).toEqual(['src', 'a.txt', 'b.txt']);
-    const src = t.children!.get('src')!;
-    expect([...src.children!.keys()]).toEqual(['lib', 'a.ts']);
-    expect(src.relPath).toBe('src');
-    expect(src.children!.get('lib')!.children!.get('x.ts')!.relPath).toBe('src/lib/x.ts');
-    expect(t.children!.get('a.txt')!.children).toBeNull();
   });
 });
 

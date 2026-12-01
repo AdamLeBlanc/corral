@@ -61,12 +61,6 @@ export async function aheadBehind(worktree: string, base: string): Promise<{ ahe
   return { ahead, behind };
 }
 
-export async function listTrackedAndUntracked(worktree: string): Promise<string[]> {
-  if (!existsSync(worktree)) return [];
-  const out = await runGit(worktree, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']);
-  return [...new Set(out.split('\0').filter(Boolean))];
-}
-
 /** Gitignored paths in the worktree; a wholly ignored folder is one `dir/` entry. */
 export async function listIgnored(worktree: string): Promise<string[]> {
   if (!existsSync(worktree)) return [];

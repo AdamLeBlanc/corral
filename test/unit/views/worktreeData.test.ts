@@ -7,14 +7,20 @@ const deferred = <T>() => {
   const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
   return { promise, resolve, reject };
 };
+const ROOT = [
+  { name: 'node_modules', relPath: 'node_modules', isDir: true },
+  { name: '.env', relPath: '.env', isDir: false },
+  { name: 'a.ts', relPath: 'a.ts', isDir: false },
+];
+const NM = [{ name: 'x.js', relPath: 'node_modules/x.js', isDir: false }];
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(o: Partial<GitFns> = {}) {
   const fns: GitFns = {
     changedFiles: vi.fn(async () => ({ files: [{ path: 'a', kind: 'M' as const }], leftRef: 'L' })),
     aheadBehind: vi.fn(async () => ({ ahead: 1, behind: 2 })),
-    listFiles: vi.fn(async () => ['x/y']),
-    walkAll: vi.fn(async () => ['x/y', 'z']),
+    listIgnored: vi.fn(async () => ['node_modules/', '.env']),
+    listDir: vi.fn(async (_p: string, rel: string) => (rel === '' ? ROOT : NM)),
     ...o,
   };
   const changed: string[] = [];
@@ -100,13 +106,37 @@ describe('WorktreeData', () => {
     expect(d.error('/a')).toBeUndefined();
   });
 
-  it('file lists are cached per worktree and mode', async () => {
+  it('flags ignored entries, including inside ignored folders', async () => {
+    const { d } = setup();
+    expect((await d.dirEntries('/a', '')).map((e) => e.ignored)).toEqual([true, true, false]);
+    expect((await d.dirEntries('/a', 'node_modules'))[0].ignored).toBe(true);
+  });
+
+  it('caches the ignored set and each folder until the worktree is invalidated', async () => {
     const { d, fns } = setup();
-    expect((await d.fileTree('/a', false)).children!.has('x')).toBe(true);
-    await d.fileTree('/a', false);
-    await d.fileTree('/a', true);
-    expect(fns.listFiles).toHaveBeenCalledTimes(1);
-    expect(fns.walkAll).toHaveBeenCalledTimes(1);
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', 'node_modules');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(1);
+    expect(fns.listDir).toHaveBeenCalledTimes(2);
+    d.invalidate('/b');
+    await d.dirEntries('/a', '');
+    expect(fns.listDir).toHaveBeenCalledTimes(2);
+    d.invalidate('/a');
+    await d.dirEntries('/a', '');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(2);
+    expect(fns.listDir).toHaveBeenCalledTimes(3);
+    d.invalidateAll();
+    await d.dirEntries('/a', '');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(3);
+    d.forget(new Set());
+    await d.dirEntries('/a', '');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows entries undimmed when the ignored lookup fails', async () => {
+    const { d } = setup({ listIgnored: vi.fn(async () => { throw new Error('not a repo'); }) });
+    expect((await d.dirEntries('/a', '')).every((e) => !e.ignored)).toBe(true);
   });
 });
 
