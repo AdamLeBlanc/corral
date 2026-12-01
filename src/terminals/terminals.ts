@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
 import type { TmuxClient } from '../tmux/client';
 import type { TmuxSession } from '../tmux/types';
+import { TERMINAL_PREFIX as PREFIX, matchAdoptions } from './adoption';
 import { nextViewName } from './viewName';
-
-const PREFIX = 'tmux: ';
 
 interface Entry {
   /** The session the terminal represents (for view terminals, the session it was grouped from). */
@@ -14,6 +13,8 @@ interface Entry {
 
 export class TerminalManager implements vscode.Disposable {
   private readonly entries = new Map<vscode.Terminal, Entry>();
+  /** Surviving `tmux: ` terminals already checked against a snapshot, so stale ones don't trigger repeat calls. */
+  private readonly examined = new WeakSet<vscode.Terminal>();
   private readonly focusEmitter = new vscode.EventEmitter<string>();
   readonly onDidFocusSession = this.focusEmitter.event;
   private readonly disposables: vscode.Disposable[] = [this.focusEmitter];
@@ -49,25 +50,21 @@ export class TerminalManager implements vscode.Disposable {
    * by name. Idempotent, and cheap when there is nothing to adopt, so it can run on every refresh.
    */
   async adopt(): Promise<void> {
-    const candidates = vscode.window.terminals.filter((t) => t.name.startsWith(PREFIX) && !this.entries.has(t));
+    const candidates = vscode.window.terminals.filter(
+      (t) => t.name.startsWith(PREFIX) && !this.entries.has(t) && !this.examined.has(t),
+    );
     if (candidates.length === 0) return;
     let sessions: TmuxSession[];
     try {
       sessions = (await this.tmux.snapshot()).sessions;
     } catch {
-      return;
+      return; // not marked examined: retry on the next refresh
     }
     for (const t of candidates) {
+      this.examined.add(t);
       if (this.entries.has(t)) continue;
-      const name = t.name.slice(PREFIX.length);
-      const s = sessions.find((x) => x.name === name);
-      if (!s) continue;
-      if (s.isView) {
-        const base = sessions.find((x) => !x.isView && x.name === name.replace(/-view-\d+$/, ''));
-        if (base) this.entries.set(t, { sessionId: base.id, viewId: s.id });
-      } else {
-        this.entries.set(t, { sessionId: s.id });
-      }
+      const match = matchAdoptions([t.name], sessions)[0];
+      if (match) this.entries.set(t, { sessionId: match.sessionId, viewId: match.viewId });
     }
     this.onActive(vscode.window.activeTerminal);
   }
@@ -82,6 +79,14 @@ export class TerminalManager implements vscode.Disposable {
     if (existing) {
       existing.show();
       return existing;
+    }
+    // A terminal that survived a reload may not have been adopted yet (adoption is async).
+    const survivor = vscode.window.terminals.find((x) => x.name === PREFIX + s.name && !this.entries.has(x));
+    if (survivor) {
+      this.entries.set(survivor, { sessionId: s.id });
+      this.onActive(vscode.window.activeTerminal);
+      survivor.show();
+      return survivor;
     }
     const t = this.createTerminal(s.name, s.id);
     this.entries.set(t, { sessionId: s.id });
