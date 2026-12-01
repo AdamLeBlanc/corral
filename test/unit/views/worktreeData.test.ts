@@ -134,6 +134,74 @@ describe('WorktreeData', () => {
     expect(fns.listIgnored).toHaveBeenCalledTimes(4);
   });
 
+  it('a content edit reloads changes but keeps every folder and the ignored set', async () => {
+    const { d, fns } = setup();
+    await d.changes(A, 'branch');
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', 'node_modules');
+    d.fsChanged('/a', [{ kind: 'change', relPath: 'a.ts' }]);
+    await d.changes(A, 'branch');
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', 'node_modules');
+    expect(fns.changedFiles).toHaveBeenCalledTimes(2);
+    expect(fns.listDir).toHaveBeenCalledTimes(2);
+    expect(fns.listIgnored).toHaveBeenCalledTimes(1);
+  });
+
+  it('a create re-reads only its folder and refetches the ignored set', async () => {
+    const { d, fns } = setup();
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', 'node_modules');
+    d.fsChanged('/a', [{ kind: 'create', relPath: 'node_modules/y.js' }]);
+    await d.dirEntries('/a', '');
+    await d.dirEntries('/a', 'node_modules');
+    expect(fns.listDir).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(fns.listDir).mock.calls[2][1]).toBe('node_modules');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(2);
+  });
+
+  it('deleting a folder drops its parent, itself and everything read beneath it', async () => {
+    const { d, fns } = setup();
+    for (const rel of ['', 'node_modules', 'node_modules/x', 'node_modulesX']) await d.dirEntries('/a', rel);
+    d.fsChanged('/a', [{ kind: 'delete', relPath: 'node_modules' }]);
+    for (const rel of ['', 'node_modules', 'node_modules/x', 'node_modulesX']) await d.dirEntries('/a', rel);
+    const reread = vi.mocked(fns.listDir).mock.calls.slice(4).map((c) => c[1]);
+    expect(reread).toEqual(['', 'node_modules', 'node_modules/x']);
+  });
+
+  it('a .gitignore edit refetches the ignored set without re-reading folders', async () => {
+    const { d, fns } = setup();
+    await d.dirEntries('/a', '');
+    d.fsChanged('/a', [{ kind: 'change', relPath: 'sub/.gitignore' }]);
+    await d.dirEntries('/a', '');
+    expect(fns.listIgnored).toHaveBeenCalledTimes(2);
+    expect(fns.listDir).toHaveBeenCalledTimes(1);
+  });
+
+  it('a folder that fails to read lists as empty and is read again next time', async () => {
+    let fail = true;
+    const { d, fns } = setup({
+      listDir: vi.fn(async () => {
+        if (fail) throw new Error('ENOENT');
+        return ROOT;
+      }),
+    });
+    expect(await d.dirEntries('/a', '')).toEqual([]);
+    fail = false;
+    expect(await d.dirEntries('/a', '')).toHaveLength(3);
+    expect(fns.listDir).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps showing the last stats while newer ones load, but not for another head or mode', async () => {
+    const { d } = setup();
+    d.loadStats(A, 'branch');
+    await tick();
+    d.invalidate('/a');
+    expect(d.stats(A, 'branch')).toEqual({ changed: 1, ahead: 1, behind: 2 });
+    expect(d.stats({ ...A, head: 'h2' }, 'branch')).toBeUndefined();
+    expect(d.stats(A, 'uncommitted')).toBeUndefined();
+  });
+
   it('shows entries undimmed when the ignored lookup fails', async () => {
     const { d } = setup({ listIgnored: vi.fn(async () => { throw new Error('not a repo'); }) });
     expect((await d.dirEntries('/a', '')).every((e) => !e.ignored)).toBe(true);

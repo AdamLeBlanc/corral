@@ -5,16 +5,11 @@ import { sortEntries, type DirEntry } from '../model/worktreesTree';
 /**
  * The entries of one folder of a worktree (rel = '' for its root), sorted, without `.git` (a folder in the
  * main worktree, a file in linked ones). Symlinks to folders count as folders; a broken link is a file.
- * An unreadable or missing folder lists as empty.
+ * Rejects when the folder can't be read (missing, no permission), so the caller can retry later.
  */
 export async function listDir(root: string, rel: string): Promise<DirEntry[]> {
   const abs = path.join(root, rel);
-  let entries;
-  try {
-    entries = await fs.readdir(abs, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const entries = await fs.readdir(abs, { withFileTypes: true });
   const out = await Promise.all(
     entries
       .filter((e) => e.name !== '.git')

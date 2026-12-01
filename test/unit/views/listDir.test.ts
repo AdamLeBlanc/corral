@@ -43,7 +43,7 @@ describe('listDir', () => {
     ]);
     expect(await listDir(root, 'src')).toEqual([{ name: 'x.ts', relPath: 'src/x.ts', isDir: false }]);
     expect(await listDir(root, 'data')).toEqual([{ name: 'weights.bin', relPath: 'data/weights.bin', isDir: false }]);
-    expect(await listDir(root, 'missing')).toEqual([]);
+    await expect(listDir(root, 'missing')).rejects.toThrow();
   });
 
   it('hides a .git folder too', async () => {

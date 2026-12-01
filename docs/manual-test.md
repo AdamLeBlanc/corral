@@ -59,6 +59,7 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 - Changes lists M/A/D/U (and renames). Clicking opens a correct side-by-side diff against the merge-base with the base branch: left is the base version, right is the editable working file. A deleted file shows an empty right side, an untracked or added file an empty left side. This also works for a branch containing a slash (`feat/x`).
 - The toggle on the Changes node switches between `vs <base>` and `uncommitted` and the list updates.
 - Edit a file in an expanded worktree: after about a second the Changes list and `+N` count update. Collapse the worktree and edit again: no refresh happens.
+- With two repos open, expand a worktree and a folder in its Files, then collapse the repo. Create a file in that folder and expand the repo again: the new file is listed, and later edits refresh it again.
 - Files shows everything on disk except `.git`, with gitignored entries dimmed; folders load when expanded (try `node_modules` and a symlinked folder). Clicking a file opens it for editing.
 - "Add to Workspace" adds the worktree folder. "Open in New Window", "Reveal in File Explorer" and "Copy Path" work.
 - "Change Base Branch…" on a worktree with a live session updates `tmux show -t <s> @corral_base` and the `+/↑/↓` numbers; on a worktree without a session the choice persists across a window reload.

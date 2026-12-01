@@ -21,11 +21,16 @@ export interface GitFns {
 /** A folder entry with whether git ignores it (or a folder above it). */
 export type FileEntry = DirEntry & { ignored: boolean };
 
-/** One worktree's file data for one generation: the ignored set and the folders read so far. */
+/** One worktree's file data: the ignored set and the raw listings of the folders read so far. */
 interface FilesData {
-  key: string;
   ignored: Promise<Set<string>>;
-  dirs: Map<string, Promise<FileEntry[]>>;
+  dirs: Map<string, Promise<DirEntry[]>>;
+}
+
+/** A file watcher event inside a worktree; relPath is posix and relative to the worktree root. */
+export interface FsEvent {
+  kind: 'create' | 'change' | 'delete';
+  relPath: string;
 }
 
 /** The inputs a worktree's cached data depends on. */
@@ -39,6 +44,9 @@ interface Cached<T> {
   key: string;
   value: Promise<T>;
 }
+
+/** A changes key without its generation: the head, base and mode it was computed for. */
+const inputsOf = (key: string): string => key.slice(0, key.lastIndexOf('|'));
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -61,6 +69,7 @@ export class WorktreeData {
   private readonly gens = new Map<string, number>();
   private epoch = 0;
   private readonly changesCache = new Map<string, Cached<ChangesResult>>();
+  // Kept across invalidation: a stale value is still shown (for the same head, base and mode) while the next loads.
   private readonly statsCache = new Map<string, { key: string; value: WorktreeStats }>();
   private readonly statsPending = new Set<string>();
   private readonly filesCache = new Map<string, FilesData>();
@@ -76,20 +85,51 @@ export class WorktreeData {
     return `${this.epoch}.${this.gens.get(p) ?? 0}`;
   }
 
+  /** Drops everything cached for one worktree. */
   invalidate(p: string): void {
+    this.invalidateChanges(p);
+    this.filesCache.delete(p);
+  }
+
+  private invalidateChanges(p: string): void {
     this.gens.set(p, (this.gens.get(p) ?? 0) + 1);
     this.changesCache.delete(p);
-    this.statsCache.delete(p);
-    this.filesCache.delete(p);
     this.errors.delete(p);
   }
 
   invalidateAll(): void {
     this.epoch++;
     this.changesCache.clear();
-    this.statsCache.clear();
     this.filesCache.clear();
     this.errors.clear();
+  }
+
+  /**
+   * Applies file watcher events: changes and stats always reload, but only the folders whose listing changed
+   * are re-read. A content edit keeps the ignored set; a create, a delete or a `.gitignore` edit refetches it,
+   * since the set lists the ignored paths that exist.
+   */
+  fsChanged(p: string, events: FsEvent[]): void {
+    this.invalidateChanges(p);
+    const files = this.filesCache.get(p);
+    if (!files) return;
+    if (events.some((e) => e.kind !== 'change' || path.posix.basename(e.relPath) === '.gitignore')) {
+      files.ignored = this.fetchIgnored(p);
+    }
+    for (const e of events) {
+      if (e.kind === 'change') continue;
+      const i = e.relPath.lastIndexOf('/');
+      files.dirs.delete(i < 0 ? '' : e.relPath.slice(0, i));
+      // A created or deleted folder: drop its own listing and everything read beneath it.
+      for (const rel of [...files.dirs.keys()]) {
+        if (rel === e.relPath || rel.startsWith(`${e.relPath}/`)) files.dirs.delete(rel);
+      }
+    }
+  }
+
+  private fetchIgnored(p: string): Promise<Set<string>> {
+    // A failed lookup only loses the dimming, never the tree.
+    return this.git.listIgnored(p).then(ignoredSet, () => new Set<string>());
   }
 
   /** Drops data for worktrees that no longer exist. */
@@ -126,9 +166,13 @@ export class WorktreeData {
     return value;
   }
 
+  /**
+   * The worktree's stats, or the last ones loaded for the same head, base and mode while newer ones load
+   * (so the counts don't blink out on every refresh). Call loadStats to bring them up to date.
+   */
   stats(k: WorktreeKey, mode: ChangesMode): WorktreeStats | undefined {
     const hit = this.statsCache.get(k.path);
-    return hit?.key === this.changesKey(k, mode) ? hit.value : undefined;
+    return hit && inputsOf(hit.key) === inputsOf(this.changesKey(k, mode)) ? hit.value : undefined;
   }
 
   /** Starts loading stats unless cached or already loading; notifies via onChange when done. */
@@ -149,22 +193,27 @@ export class WorktreeData {
     })().finally(() => this.statsPending.delete(pending));
   }
 
-  /** The entries of one folder (rel = '' for the root), read on first use and cached until invalidated. */
-  dirEntries(p: string, rel: string): Promise<FileEntry[]> {
-    const key = this.gen(p);
+  /**
+   * The entries of one folder (rel = '' for the root), read on first use and cached until invalidated.
+   * A folder that can't be read lists as empty and isn't cached, so the next look tries again.
+   */
+  async dirEntries(p: string, rel: string): Promise<FileEntry[]> {
     let files = this.filesCache.get(p);
-    if (files?.key !== key) {
-      // A failed lookup only loses the dimming, never the tree.
-      files = { key, ignored: this.git.listIgnored(p).then(ignoredSet, () => new Set<string>()), dirs: new Map() };
+    if (!files) {
+      files = { ignored: this.fetchIgnored(p), dirs: new Map() };
       this.filesCache.set(p, files);
     }
-    let entries = files.dirs.get(rel);
-    if (!entries) {
-      entries = Promise.all([this.git.listDir(p, rel), files.ignored]).then(([list, set]) =>
-        list.map((e) => ({ ...e, ignored: isIgnored(e.relPath, set) })),
-      );
-      files.dirs.set(rel, entries);
+    let list = files.dirs.get(rel);
+    if (!list) {
+      const read = this.git.listDir(p, rel);
+      const cache = files.dirs;
+      cache.set(rel, read);
+      void read.catch(() => {
+        if (cache.get(rel) === read) cache.delete(rel);
+      });
+      list = read;
     }
-    return entries;
+    const [entries, set] = await Promise.all([list.catch((): DirEntry[] => []), files.ignored]);
+    return entries.map((e) => ({ ...e, ignored: isIgnored(e.relPath, set) }));
   }
 }

@@ -8,14 +8,17 @@ import {
 import type { AgentStatus, AppModel, WorktreeView } from '../model/types';
 import type { Refresher } from '../services/refresher';
 import { entryUri, IgnoredDecorations } from './ignoredDecorations';
+import { shownOnExpand } from './expansion';
 import { listDir } from './listDir';
-import { ownerWorktree, WorktreeData, type ChangesMode, type WorktreeKey } from './worktreeData';
+import { ownerWorktree, WorktreeData, type ChangesMode, type FsEvent, type WorktreeKey } from './worktreeData';
 
 const WATCH_DEBOUNCE_MS = 1000;
 
 interface Watch {
   watcher: vscode.FileSystemWatcher;
   timer?: NodeJS.Timeout;
+  /** Events gathered during the current debounce window. */
+  events: FsEvent[];
 }
 
 const KIND_ICON: Record<ChangedFile['kind'], { id: string; color: string }> = {
@@ -51,6 +54,9 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
 
   private readonly modes = new Map<string, ChangesMode>();
   private readonly watches = new Map<string, Watch>();
+  /** Worktrees the user left expanded (even if a collapsed repo hides them), and repos whose Orphaned group is. */
+  private readonly expanded = new Set<string>();
+  private readonly expandedGroups = new Set<string>();
   private readonly nodes = new Map<string, WorktreesNode>();
   private readonly data: WorktreeData;
   private signature = '';
@@ -72,21 +78,25 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         this.emitter.fire(undefined);
       }),
       this.treeView.onDidExpandElement((e) => {
-        if (e.element.kind !== 'worktree') return;
-        const p = e.element.w.worktree.path;
-        // Nothing was watched while collapsed, so whatever an agent wrote meanwhile is read fresh on expand.
-        if (!this.watches.has(p)) {
-          this.data.invalidate(p);
-          this.emitter.fire(e.element);
-        }
-        this.watch(e.element.w);
+        const n = e.element;
+        if (n.kind === 'worktree') this.expanded.add(n.w.worktree.path);
+        else if (n.kind === 'orphanGroup') this.expandedGroups.add(n.repo);
+        for (const w of shownOnExpand(n, this.refresher.current, this.expanded, this.expandedGroups)) this.resume(w);
       }),
       this.treeView.onDidCollapseElement((e) => {
         const n = e.element;
-        if (n.kind === 'worktree') this.unwatch(n.w.worktree.path);
-        // Collapsing a container hides everything beneath it, so stop watching those worktrees too.
-        else if (n.kind === 'orphanGroup') n.items.forEach((w) => this.unwatch(w.worktree.path));
-        else if (n.kind === 'repo') n.r.worktrees.forEach((w) => this.unwatch(w.worktree.path));
+        const m = this.refresher.current;
+        if (n.kind === 'worktree') {
+          this.expanded.delete(n.w.worktree.path);
+          this.unwatch(n.w.worktree.path);
+        } else if (n.kind === 'orphanGroup') {
+          // Collapsing a container hides everything beneath it, so stop watching those worktrees too.
+          this.expandedGroups.delete(n.repo);
+          const r = m.repos.find((x) => x.root === n.repo);
+          r?.worktrees.filter((w) => w.state === 'orphaned').forEach((w) => this.unwatch(w.worktree.path));
+        } else if (n.kind === 'repo') {
+          m.repos.find((x) => x.root === n.r.root)?.worktrees.forEach((w) => this.unwatch(w.worktree.path));
+        }
       }),
       { dispose: () => [...this.watches.keys()].forEach((p) => this.unwatch(p)) },
     );
@@ -120,31 +130,45 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
     for (const p of [...this.watches.keys()]) if (!live.has(p)) this.unwatch(p);
     this.data.forget(live);
     for (const p of [...this.nodes.keys()]) if (!live.has(p)) this.nodes.delete(p);
+    for (const p of [...this.expanded]) if (!live.has(p)) this.expanded.delete(p);
+    const roots = new Set(m.repos.map((r) => r.root));
+    for (const r of [...this.expandedGroups]) if (!roots.has(r)) this.expandedGroups.delete(r);
     const sig = modelSignature(m);
     if (sig === this.signature) return;
     this.signature = sig;
     this.emitter.fire(undefined);
   }
 
+  /** A worktree back in view: nothing watched it meanwhile, so reload what an agent may have changed, then watch. */
+  private resume(w: WorktreeView): void {
+    const p = w.worktree.path;
+    if (this.watches.has(p)) return;
+    this.data.invalidate(p);
+    const node = this.nodes.get(p);
+    if (node) this.emitter.fire(node);
+    this.watch(w);
+  }
+
   private watch(w: WorktreeView): void {
     const p = w.worktree.path;
     if (this.watches.has(p)) return;
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(p), '**'));
-    const entry: Watch = { watcher };
-    const onEvent = (uri: vscode.Uri): void => {
+    const entry: Watch = { watcher, events: [] };
+    const onEvent = (kind: FsEvent['kind']) => (uri: vscode.Uri): void => {
       if (/[\\/]\.git([\\/]|$)/.test(uri.fsPath)) return;
       // Events from nested worktrees (e.g. under .claude/worktrees) belong to those worktrees.
       if (ownerWorktree(uri.fsPath, this.knownPaths()) !== p) return;
+      entry.events.push({ kind, relPath: path.relative(p, uri.fsPath).split(path.sep).join('/') });
       if (entry.timer) clearTimeout(entry.timer);
       entry.timer = setTimeout(() => {
         entry.timer = undefined;
-        this.data.invalidate(p);
+        this.data.fsChanged(p, entry.events.splice(0));
         this.emitter.fire(this.nodes.get(p));
       }, WATCH_DEBOUNCE_MS);
     };
-    watcher.onDidCreate(onEvent);
-    watcher.onDidChange(onEvent);
-    watcher.onDidDelete(onEvent);
+    watcher.onDidCreate(onEvent('create'));
+    watcher.onDidChange(onEvent('change'));
+    watcher.onDidDelete(onEvent('delete'));
     this.watches.set(p, entry);
   }
 
@@ -259,7 +283,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreesNode>, vs
         this.nodes.set(w.worktree.path, n);
         const stats = this.data.stats(this.key(w), this.mode(w));
         item.description = worktreeDescription(w, stats);
-        if (!stats) this.data.loadStats(this.key(w), this.mode(w));
+        this.data.loadStats(this.key(w), this.mode(w)); // no-op when current; refreshes a stale value shown above
         item.tooltip = `${w.worktree.path}\nbase: ${w.base}`;
         item.iconPath = this.stateIcon(w);
         return item;
