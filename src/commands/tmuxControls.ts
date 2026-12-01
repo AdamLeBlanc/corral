@@ -7,7 +7,7 @@ import type { RegistryEntry, SessionView, WindowView } from '../model/types';
 import type { Services } from '../services/services';
 import { sanitizeSessionName } from '../tmux/client';
 import type { TmuxPane } from '../tmux/types';
-import { canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from './targets';
+import { adoptAgentPaneId, canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from './targets';
 
 type Node = SessionsNode | undefined;
 
@@ -76,6 +76,11 @@ export async function confirmKill(message: string): Promise<boolean> {
 }
 
 async function adoptSession(sv: Services, s: SessionView): Promise<void> {
+  const agentPaneId = adoptAgentPaneId(s);
+  if (!agentPaneId) {
+    void vscode.window.showInformationMessage(`${s.session.name} has no pane to adopt as the agent pane.`);
+    return;
+  }
   const providers = mergeProviders(BUILTIN_PROVIDERS, sv.settings().providers);
   const provider = await pick(providers.map((p) => ({ label: p.label, description: p.id, value: p.id })), 'Provider running in this session');
   if (!provider) return;
@@ -104,7 +109,8 @@ async function adoptSession(sv: Services, s: SessionView): Promise<void> {
     env: {},
     createdAt: Date.now(),
   };
-  // Tag first: if tagging fails, no orphan registry entry is left behind.
+  // Mark the agent pane, then tag: if either fails, no orphan registry entry is left behind.
+  await sv.tmux.setOption({ scope: 'pane', target: agentPaneId, name: '@atm_agent', value: '1' });
   await sv.tmux.setTags(s.session.id, {
     id: entry.id, provider: entry.provider, worktree: entry.worktree, repo: entry.repo, branch: entry.branch, base: entry.base,
   });

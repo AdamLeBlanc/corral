@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from '../../../src/commands/targets';
+import { adoptAgentPaneId, canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from '../../../src/commands/targets';
 import type { SessionView, WindowView } from '../../../src/model/types';
 
 function view(path: string, worktree?: string): SessionView {
@@ -40,5 +40,22 @@ describe('guards', () => {
     expect(canUnpin(other)).toBe(false);
     expect(canAdopt(managed)).toBe(false);
     expect(canAdopt(other)).toBe(true);
+  });
+});
+
+describe('adoptAgentPaneId', () => {
+  const p = (id: string, active: boolean) => ({ id, active });
+  const w = (index: number, panes: Array<{ id: string; active: boolean }>) => ({ id: `@${index}`, index, panes }) as unknown as WindowView;
+  const withWindows = (windows: WindowView[]): SessionView => ({ ...view('/p'), windows });
+
+  it('picks the active pane of the lowest-index window, whatever the list order', () => {
+    expect(adoptAgentPaneId(withWindows([w(2, [p('%9', true)]), w(1, [p('%3', false), p('%4', true)])]))).toBe('%4');
+  });
+  it('falls back to the first pane when none is active', () => {
+    expect(adoptAgentPaneId(withWindows([w(0, [p('%5', false), p('%6', false)])]))).toBe('%5');
+  });
+  it('null when the lowest-index window has no panes, or there are no windows', () => {
+    expect(adoptAgentPaneId(withWindows([w(0, []), w(1, [p('%1', true)])]))).toBeNull();
+    expect(adoptAgentPaneId(withWindows([]))).toBeNull();
   });
 });
