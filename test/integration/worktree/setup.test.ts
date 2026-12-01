@@ -1,0 +1,45 @@
+import { lstat, mkdir, mkdtemp, readFile, readlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { runWorktreeSetup, setupCommandArgv } from '../../../src/worktree/setup';
+import { cleanupRepos, makeRepo, writeIn } from '../../helpers/git';
+
+afterEach(cleanupRepos);
+
+describe('runWorktreeSetup', () => {
+  it('copies matching files and symlinks dirs; skips existing', async () => {
+    const main = await makeRepo();
+    await writeIn(main, '.env', 'A=1');
+    await writeIn(main, '.env.local', 'B=2');
+    await writeIn(main, 'data/x.bin', 'x');
+    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    const cfg = { copy: ['.env*'], link: ['data'], setup: '', env: {} };
+    const r = await runWorktreeSetup(main, target, cfg);
+    expect(r.copied.sort()).toEqual(['.env', '.env.local']);
+    expect(await readFile(join(target, '.env.local'), 'utf8')).toBe('B=2');
+    expect((await lstat(join(target, 'data'))).isSymbolicLink()).toBe(true);
+    expect(await readlink(join(target, 'data'))).toBe(join(main, 'data'));
+    expect(r.linked).toEqual(['data']);
+
+    const again = await runWorktreeSetup(main, target, cfg);
+    expect(again.copied).toEqual([]);
+    expect(again.skipped).toContain('data');
+  });
+
+  it('skips link when path exists in the new worktree', async () => {
+    const main = await makeRepo();
+    await writeIn(main, 'data/x', 'x');
+    const target = await mkdtemp(join(tmpdir(), 'atm-wt-'));
+    await mkdir(join(target, 'data'));
+    const r = await runWorktreeSetup(main, target, { copy: [], link: ['data'], setup: '', env: {} });
+    expect(r).toEqual({ copied: [], linked: [], skipped: ['data'] });
+  });
+});
+
+describe('setupCommandArgv', () => {
+  it('null when empty, login-shell argv otherwise', () => {
+    expect(setupCommandArgv({ copy: [], link: [], setup: '', env: {} })).toBeNull();
+    expect(setupCommandArgv({ copy: [], link: [], setup: 'echo hi', env: {} }, '/bin/sh')).toEqual(['/bin/sh', '-lc', 'echo hi']);
+  });
+});

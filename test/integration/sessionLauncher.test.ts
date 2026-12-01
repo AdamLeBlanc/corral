@@ -1,0 +1,102 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Provider } from '../../src/config/providers';
+import { createManagedSession, restoreSession, type LauncherDeps, type LaunchRequest } from '../../src/services/sessionLauncher';
+import { Registry } from '../../src/state/registry';
+import { TmuxClient } from '../../src/tmux/client';
+import { cleanupRepos, makeRepo } from '../helpers/git';
+import { withTmux } from '../helpers/tmux';
+
+afterEach(cleanupRepos);
+
+const fake: Provider = {
+  id: 'fake', label: 'Fake', command: 'sh', args: ['-c', 'echo started; sleep 60'],
+  newSessionArgs: [], resumeArgs: [], env: { PROV: 'p' }, hooks: { type: 'none' }, waitingPatterns: [],
+};
+
+async function setup(tmux: TmuxClient) {
+  const repo = await makeRepo();
+  const stateDir = await mkdtemp(join(tmpdir(), 'atm-launch-'));
+  let n = 0;
+  const d: LauncherDeps = {
+    tmux, registry: new Registry(stateDir), stateDir, notifierPath: '/n.sh', defaults: [], remoteControl: false,
+    shell: '/bin/sh', uuid: () => `id-${++n}`,
+  };
+  const req = (o: Partial<LaunchRequest> = {}): LaunchRequest => ({
+    provider: fake, repo, worktree: repo, branch: 'main', base: 'main', sessionName: 'my.sess',
+    gpu: { mode: 'unset' }, extraEnv: {}, runSetupCommand: false, ...o,
+  });
+  return { d, req };
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function capture(tmux: TmuxClient, sessionId: string, needle: string): Promise<string> {
+  let out = '';
+  for (let i = 0; i < 50; i++) {
+    const snap = await tmux.snapshot();
+    const p = snap.panes.find((x) => x.sessionId === sessionId && x.isAgent);
+    if (p) out = await tmux.capturePane(p.id, 50);
+    if (out.includes(needle)) return out;
+    await wait(100);
+  }
+  return out;
+}
+
+describe('createManagedSession', () => {
+  it('creates a tagged session with env, output and registry entry', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const r = await createManagedSession(d, req({ gpu: { mode: 'ids', ids: [1] } }));
+      expect(r.atmId).toBe('id-1');
+      const snap = await c.snapshot();
+      const s = snap.sessions.find((x) => x.id === r.sessionId)!;
+      expect(s.name).toBe('my-sess');
+      expect(s.tags).toMatchObject({ id: 'id-1', provider: 'fake', branch: 'main', base: 'main' });
+      const env = await c.run(['show-environment', '-t', r.sessionId]);
+      expect(env).toContain('ATM_ID=id-1');
+      expect(env).toContain('CUDA_VISIBLE_DEVICES=1');
+      expect(await capture(c, r.sessionId, 'started')).toContain('started');
+      const e = await d.registry.get('id-1');
+      expect(e).toMatchObject({ id: 'id-1', sessionName: 'my-sess', provider: 'fake' });
+      expect(e!.env.PROV).toBe('p');
+    }));
+
+  it('suffixes duplicate session names', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      await createManagedSession(d, req());
+      const b = await createManagedSession(d, req());
+      const snap = await c.snapshot();
+      expect(snap.sessions.find((x) => x.id === b.sessionId)!.name).toBe('my-sess-2');
+    }));
+
+  it('creates a setup window when requested', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const r = await createManagedSession(d, req({ runSetupCommand: true, setupCommand: 'echo hi; sleep 30' }));
+      const snap = await c.snapshot();
+      expect(snap.windows.filter((w) => w.sessionId === r.sessionId).map((w) => w.name)).toContain('setup');
+    }));
+});
+
+describe('restoreSession', () => {
+  it('falls back to a fresh launch when resume exits non-zero', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const p: Provider = {
+        ...fake,
+        args: ['-c', 'if [ "$1" = resume ]; then exit 1; fi; echo fresh; sleep 60', 'sh'],
+        resumeArgs: ['resume'],
+      };
+      const first = await createManagedSession(d, req({ provider: p }));
+      const entry = (await d.registry.get(first.atmId))!;
+      await c.killSession(first.sessionId);
+      const sid = await restoreSession(d, entry, p);
+      const out = await capture(c, sid, 'fresh');
+      expect(out).toContain('fresh');
+      const pane = (await c.snapshot()).panes.find((x) => x.sessionId === sid && x.isAgent)!;
+      expect(pane.dead).toBe(false);
+    }));
+});

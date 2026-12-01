@@ -116,10 +116,11 @@ export async function createSessionWithAgentWindow(
   c: TmuxClient,
   o: { name: string; cwd: string; env: Record<string, string>; agentCommand: string[]; defaults: ParsedOption[] },
 ): Promise<{ sessionId: string; windowId: string; paneId: string }> {
-  await applyServerDefaults(c, o.defaults);
   // A throwaway first window lets base-index/history-limit apply before the agent window exists.
   const sessionId = await c.newSession({ name: o.name, cwd: o.cwd, env: o.env, windowName: '__atm_init' });
   try {
+    // After newSession: server options can't be read or set while no server is running (first session).
+    await applyServerDefaults(c, o.defaults);
     const initWindowId = (await c.run(['display-message', '-p', '-t', sessionId, '#{window_id}'])).trim();
     await applySessionDefaults(c, sessionId, o.defaults);
     // Start with a long-lived placeholder so remain-on-exit/@atm_agent are in place before the agent can exit.
