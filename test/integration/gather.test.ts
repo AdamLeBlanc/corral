@@ -48,6 +48,12 @@ describe('registryUpdates', () => {
     const [u] = registryUpdates([live('old', { worktree: '/w2', branch: 'b2', base: 'dev' })], [entry]);
     expect(u).toMatchObject({ worktree: '/w2', branch: 'b2', base: 'dev' });
   });
+  it('ignores view sessions', () => {
+    expect(registryUpdates([{ ...live('view'), isView: true }], [entry])).toEqual([]);
+  });
+  it('duplicate live tag ids -> no update for that id', () => {
+    expect(registryUpdates([live('new'), { ...live('other'), id: '$2' }], [entry])).toEqual([]);
+  });
   it('unchanged or unmatched -> not returned', () => {
     expect(registryUpdates([live('old')], [entry])).toEqual([]);
     expect(registryUpdates([], [entry])).toEqual([]);

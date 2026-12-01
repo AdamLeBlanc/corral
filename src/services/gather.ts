@@ -81,7 +81,10 @@ export async function gatherModelInputs(d: GatherDeps): Promise<GatheredInputs> 
 export function registryUpdates(live: TmuxSession[], entries: RegistryEntry[]): RegistryEntry[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const out: RegistryEntry[] = [];
+  const counts = new Map<string, number>();
+  for (const s of live) if (!s.isView && s.tags) counts.set(s.tags.id, (counts.get(s.tags.id) ?? 0) + 1);
   for (const s of live) {
+    if (s.isView || (s.tags && counts.get(s.tags.id)! > 1)) continue;
     const e = s.tags ? byId.get(s.tags.id) : undefined;
     if (!s.tags || !e) continue;
     if (e.sessionName !== s.name || e.worktree !== s.tags.worktree || e.branch !== s.tags.branch || e.base !== s.tags.base) {

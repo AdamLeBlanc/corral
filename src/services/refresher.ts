@@ -34,6 +34,8 @@ export class Refresher {
   private readonly statusTracker = new StatusTracker();
   private readonly fallbackTracker = new FallbackTracker();
   private timer: NodeJS.Timeout | undefined;
+  private running = false;
+  private generation = 0;
   private inFlight: Promise<void> | undefined;
   private rerun = false;
   private repos: ModelInputs['repos'] = [];
@@ -45,18 +47,20 @@ export class Refresher {
   constructor(private readonly deps: RefresherDeps) {}
 
   start(): void {
-    if (this.timer) return;
+    if (this.running) return;
+    this.running = true;
+    const gen = ++this.generation;
     this.folderWatch = vscode.workspace.onDidChangeWorkspaceFolders(() => void this.refreshGit());
     const loop = (): void => {
       void this.tick().finally(() => {
-        if (this.timer) this.timer = setTimeout(loop, this.deps.settings().pollIntervalMs);
+        if (this.running && gen === this.generation) this.timer = setTimeout(loop, this.deps.settings().pollIntervalMs);
       });
     };
-    this.timer = setTimeout(() => undefined, 0);
     loop();
   }
 
   stop(): void {
+    this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.folderWatch?.dispose();

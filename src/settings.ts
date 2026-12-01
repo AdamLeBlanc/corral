@@ -29,8 +29,8 @@ const SECTION = 'agentTmux';
 const strings = (v: unknown, fallback: string[]): string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : fallback;
 
-export function getSettings(): Settings {
-  const c = vscode.workspace.getConfiguration(SECTION);
+export function getSettings(resource?: vscode.Uri): Settings {
+  const c = vscode.workspace.getConfiguration(SECTION, resource);
   const num = (key: string, def: number, min: number): number => {
     const v = c.get<unknown>(key, def);
     return typeof v === 'number' && Number.isFinite(v) && v >= min ? v : def;
