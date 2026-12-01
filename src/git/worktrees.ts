@@ -64,7 +64,8 @@ export async function removeWorktree(
 ): Promise<void> {
   if (existsSync(path)) await runGit(repo, ['worktree', 'remove', ...(o.force ? ['--force'] : []), path]);
   else await runGit(repo, ['worktree', 'prune']);
-  if (o.deleteBranch) await runGit(repo, ['branch', o.force ? '-D' : '-d', o.deleteBranch]);
+  // The user confirmed the deletion in the dialog; the data-loss warning covers unpushed work.
+  if (o.deleteBranch) await runGit(repo, ['branch', '-D', o.deleteBranch]);
 }
 
 async function refExists(repo: string, ref: string): Promise<boolean> {

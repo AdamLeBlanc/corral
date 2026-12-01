@@ -64,6 +64,34 @@ describe('worktrees', () => {
     expect(await listWorktrees(repo)).toHaveLength(1);
   });
 
+  it('deletes an unmerged branch whose commits are only on the base remote', async () => {
+    const repo = await makeRepo();
+    // origin/main points at the initial commit; the branch adds a commit that
+    // origin/main then takes, while local main is moved back so `branch -d` refuses.
+    const base = (await git(repo, 'rev-parse', 'HEAD')).trim();
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', base);
+    const wt = defaultWorktreePath(repo, 'feat/y');
+    await addWorktree(repo, { path: wt, branch: 'feat/y', base: 'main', existingBranch: false });
+    await writeIn(wt, 'a.txt', 'a\n');
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'work');
+    const tip = (await git(wt, 'rev-parse', 'HEAD')).trim();
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', tip);
+    await git(repo, 'update-ref', 'refs/heads/main', base);
+    await removeWorktree(repo, wt, { force: false, deleteBranch: 'feat/y' });
+    expect(await listBranches(repo)).not.toContain('feat/y');
+  });
+
+  it('prunes a prunable worktree and deletes its branch without force', async () => {
+    const repo = await makeRepo();
+    const wt = defaultWorktreePath(repo, 'gone');
+    await addWorktree(repo, { path: wt, branch: 'gone', base: 'main', existingBranch: false });
+    await rm(wt, { recursive: true });
+    await removeWorktree(repo, wt, { force: false, deleteBranch: 'gone' });
+    expect(await listWorktrees(repo)).toHaveLength(1);
+    expect(await listBranches(repo)).not.toContain('gone');
+  });
+
   it('attaches an existing branch', async () => {
     const repo = await makeRepo();
     await git(repo, 'branch', 'old');
