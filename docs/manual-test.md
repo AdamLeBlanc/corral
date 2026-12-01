@@ -82,3 +82,9 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 6. Kill the server again and use "Dismiss" on one entry: it is removed with no confirmation and its worktree becomes orphaned.
 7. Exit an agent (`/exit`) in a live session: the session shows `exited` with a Restart Agent inline button. Restart resumes the conversation in the same pane.
 8. Rename a session, then `tmux kill-server`, then restore. It comes back with the new name.
+
+## Packaging and install
+
+- Build the VSIX with `npm run build && npm run package`, then `code --install-extension agent-tmux-manager-0.0.1.vsix` and reload the window.
+- After activation, `ls -l <stateDir>/bin/notifier.sh` shows mode `-rwxr-xr-x`, even if the packaged copy lost its mode.
+- Run every section of this file end to end, including the provider fallback patterns check.

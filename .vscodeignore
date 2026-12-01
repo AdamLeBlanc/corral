@@ -1,5 +1,7 @@
 **
 !dist/extension.js
+!resources/notifier.sh
 !package.json
 !README.md
+!CHANGELOG.md
 !LICENSE
