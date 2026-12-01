@@ -24,6 +24,8 @@ export interface TmuxWindow {
   name: string;
   active: boolean;
   bell: boolean;
+  /** Last output in the window, epoch seconds. */
+  activity: number;
 }
 
 export interface TmuxPane {

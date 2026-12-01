@@ -8,7 +8,7 @@ const pane = (n: number): TmuxPane => ({
   currentPath: '/x', dead: false, deadStatus: null, zoomed: false, isAgent: false,
 });
 const win = (index: number, panes: TmuxPane[] = []): WindowView => ({
-  id: `@${index}`, sessionId: '$1', index, name: `w${index}`, active: false, bell: false, panes,
+  id: `@${index}`, sessionId: '$1', index, name: `w${index}`, active: false, bell: false, activity: 0, panes,
 });
 const sv = (name: string, o: Partial<SessionView> = {}): SessionView => ({
   session: { id: `$${name}`, name, path: '/x', attached: 0, activity: 0, tags: null, isView: false },

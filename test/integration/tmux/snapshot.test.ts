@@ -19,6 +19,8 @@ describe('TmuxClient snapshot', () => {
       expect(snap.sessions[0].name).toBe('a_b_c d'); // tmux 3.2a rewrites '.' and ':' in session names to '_'
       expect(snap.sessions[0].tags).toBeNull();
       expect(snap.windows.length).toBeGreaterThanOrEqual(1);
+      // window_activity is epoch seconds: within a minute of now.
+      expect(Math.abs(snap.windows[0].activity - Date.now() / 1000)).toBeLessThan(60);
       expect(snap.panes.length).toBeGreaterThanOrEqual(1);
       expect(snap.panes[0].currentPath).toBe('/tmp');
       expect(snap.panes[0].isAgent).toBe(false);

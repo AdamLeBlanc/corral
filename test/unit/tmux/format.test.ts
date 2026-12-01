@@ -35,9 +35,9 @@ describe('parseSessions', () => {
 
 describe('parseWindows', () => {
   it('parses a window line', () => {
-    const line = ['$1', '@2', '3', 'editor', '1', '0'].join(SEP);
+    const line = ['$1', '@2', '3', 'editor', '1', '0', '1733000123'].join(SEP);
     expect(parseWindows(line)).toEqual([
-      { sessionId: '$1', id: '@2', index: 3, name: 'editor', active: true, bell: false },
+      { sessionId: '$1', id: '@2', index: 3, name: 'editor', active: true, bell: false, activity: 1733000123 },
     ]);
   });
 

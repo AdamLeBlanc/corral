@@ -69,8 +69,10 @@ export async function gatherModelInputs(d: GatherDeps): Promise<GatheredInputs> 
       } catch {
         return; // pane vanished between snapshot and capture
       }
-      const bell = snapshot.windows.some((w) => w.id === agentPane.windowId && w.bell);
-      fallback.set(tags.id, d.fallback.observe(tags.id, { capture, bell, now, patterns: compile(providers.get(tags.provider), d.onBadPattern) }));
+      const win = snapshot.windows.find((w) => w.id === agentPane.windowId);
+      const bell = !!win?.bell;
+      const activityMs = win ? win.activity * 1000 : undefined;
+      fallback.set(tags.id, d.fallback.observe(tags.id, { capture, bell, now, activityMs, patterns: compile(providers.get(tags.provider), d.onBadPattern) }));
     }),
   );
 

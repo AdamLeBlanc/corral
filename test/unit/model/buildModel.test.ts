@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildAppModel, type ModelInputs } from '../../../src/model/buildModel';
-import { StatusTracker } from '../../../src/model/status';
+import { planAttention } from '../../../src/model/attention';
+import { FallbackTracker, StatusTracker } from '../../../src/model/status';
 import { BUILTIN_PROVIDERS } from '../../../src/config/providers';
 import type { RegistryEntry, StatusRecord } from '../../../src/model/types';
 import type { TmuxPane, TmuxSession, TmuxSnapshot } from '../../../src/tmux/types';
@@ -26,7 +27,7 @@ function inputs(o: Partial<ModelInputs> & { sessions?: TmuxSession[]; panes?: Tm
   const { sessions, panes, ...rest } = o;
   const snapshot: TmuxSnapshot = {
     serverRunning: true, sessions: sessions ?? [], panes: panes ?? [],
-    windows: (panes ?? []).map((p) => ({ id: p.windowId, sessionId: p.sessionId, index: 0, name: 'w', active: true, bell: false })),
+    windows: (panes ?? []).map((p) => ({ id: p.windowId, sessionId: p.sessionId, index: 0, name: 'w', active: true, bell: false, activity: 0 })),
   };
   return {
     tmuxAvailable: true, snapshot, hooks: new Map(), acks: new Map(), fallback: new Map(), registry: [],
@@ -119,5 +120,56 @@ describe('buildAppModel', () => {
     expect(bases[C]).toBe('main');
     expect(m.restorable.map((e) => e.id)).toEqual(['r1']);
     expect(m.repos[0].worktrees.find((w) => w.worktree.path === A)!.sessions).toHaveLength(1);
+  });
+});
+
+describe('status across reloads and output changes (R14)', () => {
+  const MIN = 60_000;
+  const NOW = 100 * MIN;
+  const HOOK_TS = NOW - 10 * MIN;
+
+  function run(o: {
+    fallback: FallbackTracker; tracker: StatusTracker; now: number; capture: string; activityMs: number;
+    hook?: StatusRecord; ack?: number;
+  }) {
+    const signal = o.fallback.observe('id1', { capture: o.capture, bell: false, now: o.now, activityMs: o.activityMs, patterns: [] });
+    return buildAppModel(inputs({
+      sessions: [managed(1, REPO)], panes: [pane(1, '$1')],
+      hooks: new Map(o.hook ? [['id1', o.hook]] : []),
+      acks: new Map(o.ack !== undefined ? [['id1', o.ack]] : []),
+      fallback: new Map([['id1', signal]]), now: o.now, statusTracker: o.tracker,
+    }));
+  }
+
+  it('(a) a reload keeps an old idle hook idle, anchored at the hook, and honours the ack', () => {
+    const common = { now: NOW, capture: 'done\n> ', activityMs: HOOK_TS - 5000, hook: hook('idle', HOOK_TS) };
+    const acked = run({ ...common, fallback: new FallbackTracker(), tracker: new StatusTracker(), ack: HOOK_TS + 1000 }).sessions[0];
+    expect([acked.status, acked.statusSince, acked.waiting]).toEqual(['idle', HOOK_TS, false]);
+    const unacked = run({ ...common, fallback: new FallbackTracker(), tracker: new StatusTracker() }).sessions[0];
+    expect([unacked.status, unacked.statusSince, unacked.waiting]).toEqual(['idle', HOOK_TS, true]);
+  });
+
+  it('(b) output after an idle hook is working only while fresh, then idle again at the hook ts', () => {
+    const fallback = new FallbackTracker();
+    const tracker = new StatusTracker();
+    const h = hook('idle', HOOK_TS);
+    const ack = HOOK_TS + 1000;
+    const step = (now: number, capture: string) => run({ fallback, tracker, now, capture, activityMs: HOOK_TS - 5000, hook: h, ack }).sessions[0];
+    expect(step(NOW, 'done').status).toBe('idle');
+    const t1 = NOW + 5000;
+    expect(step(t1, 'done\n> typed').status).toBe('working');
+    expect(step(t1 + 19_000, 'done\n> typed').status).toBe('working');
+    const back = step(t1 + 20_000, 'done\n> typed');
+    expect([back.status, back.statusSince, back.waiting]).toEqual(['idle', HOOK_TS, false]);
+  });
+
+  it('(c) a hook-less session keeps the same since across reloads and is not re-notified', () => {
+    const activityMs = NOW - 5 * MIN;
+    const first = run({ fallback: new FallbackTracker(), tracker: new StatusTracker(), now: NOW, capture: '> ', activityMs }).sessions;
+    expect([first[0].status, first[0].statusSince, first[0].waiting]).toEqual(['idle', activityMs + 20_000, true]);
+    const second = run({ fallback: new FallbackTracker(), tracker: new StatusTracker(), now: NOW + 2 * MIN, capture: '> ', activityMs }).sessions;
+    expect(second[0].statusSince).toBe(first[0].statusSince);
+    const seeded = planAttention(first, null, false);
+    expect(planAttention(second, seeded.seen, false).notify).toEqual([]);
   });
 });

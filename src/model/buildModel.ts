@@ -2,7 +2,7 @@ import type { Provider } from '../config/providers';
 import type { Worktree } from '../git/worktrees';
 import type { TmuxSnapshot } from '../tmux/types';
 import { isRelated } from './relatedness';
-import { isWaiting, resolveStatus, type FallbackSignal, type StatusTracker } from './status';
+import { isWaiting, resolveStatus, sinceHint, type FallbackSignal, type StatusTracker } from './status';
 import type { AppModel, RegistryEntry, RepoView, SessionView, StatusRecord, WorktreeState, WorktreeView } from './types';
 
 export interface ModelInputs {
@@ -39,10 +39,11 @@ export function buildAppModel(i: ModelInputs): AppModel {
       let waiting = false;
       if (id !== undefined) {
         const hook = i.hooks.get(id) ?? null;
+        const fallback = i.fallback.get(id) ?? null;
         status = agentPane
-          ? resolveStatus({ hook, fallback: i.fallback.get(id) ?? null, agentPaneDead: agentPane.dead, now: i.now, silenceMs: i.silenceMs })
+          ? resolveStatus({ hook, fallback, agentPaneDead: agentPane.dead, now: i.now, silenceMs: i.silenceMs })
           : 'exited';
-        statusSince = i.statusTracker.update(id, status, i.now, hook && hook.status === status ? hook.ts : undefined).since;
+        statusSince = i.statusTracker.update(id, status, i.now, sinceHint({ status, hook, fallback, silenceMs: i.silenceMs })).since;
         waiting = isWaiting(status, statusSince, i.acks.get(id) ?? null);
       }
       return {

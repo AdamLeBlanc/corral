@@ -27,6 +27,7 @@ export const WINDOW_FORMAT = fmt([
   'window_name',
   'window_active',
   'window_bell_flag',
+  'window_activity',
 ]);
 
 export const PANE_FORMAT = fmt([
@@ -73,6 +74,7 @@ export function parseWindows(out: string): TmuxWindow[] {
     name: f[3],
     active: f[4] === '1',
     bell: f[5] === '1',
+    activity: Number(f[6]),
   }));
 }
 
