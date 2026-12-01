@@ -1,0 +1,210 @@
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { BUILTIN_PROVIDERS, mergeProviders, type Provider } from '../config/providers';
+import { loadRepoConfig } from '../config/repoConfig';
+import { listGpus } from '../env/gpu';
+import { GitError, runGit } from '../git/exec';
+import { addWorktree, currentBranch, defaultWorktreePath, listBranches } from '../git/worktrees';
+import type { WorktreeView } from '../model/types';
+import type { Services } from '../services/services';
+import { createManagedSession, type LaunchRequest } from '../services/sessionLauncher';
+import { getSettings } from '../settings';
+import { parseDefaultLine, type ParsedOption } from '../tmux/defaults';
+import { runWorktreeSetup } from '../worktree/setup';
+import {
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName, type GpuSelection,
+} from './newSessionModel';
+
+const LAST_PROVIDER_KEY = 'agentTmux.lastProvider';
+
+/** A Worktrees view node (`.w`) or a bare WorktreeView-like value. */
+type WorktreeArg = { w: WorktreeView } | { worktree: { path: string; branch: string | null }; repo: string; base?: string };
+
+interface Target {
+  repo: string;
+  worktreePath: string;
+  branch: string;
+  base: string;
+  isNew: boolean;
+  existingBranch: boolean;
+}
+
+const errText = (e: unknown): string => (e instanceof GitError ? e.stderr.trim() || e.message : e instanceof Error ? e.message : String(e));
+
+async function pickProvider(providers: Provider[], last: string | undefined): Promise<Provider | undefined> {
+  const sorted = [...providers.filter((p) => p.id === last), ...providers.filter((p) => p.id !== last)];
+  const pick = await vscode.window.showQuickPick(
+    sorted.map((p) => ({ label: p.label, description: p.id === last ? 'last used' : undefined, p })),
+    { placeHolder: 'Select agent provider' },
+  );
+  return pick?.p;
+}
+
+async function pickRepo(sv: Services): Promise<string | undefined> {
+  const repos = sv.refresher.current.repos.map((r) => r.root);
+  if (repos.length === 0) {
+    void vscode.window.showWarningMessage('No git repository is open in this window.');
+    return undefined;
+  }
+  if (repos.length === 1) return repos[0];
+  const pick = await vscode.window.showQuickPick(repos.map((r) => ({ label: path.basename(r), description: r, r })), {
+    placeHolder: 'Select repository',
+  });
+  return pick?.r;
+}
+
+async function validateRefFormat(repo: string, name: string): Promise<string | null> {
+  try {
+    await runGit(repo, ['check-ref-format', '--branch', name]);
+    return null;
+  } catch {
+    return `${name} is not a valid branch name`;
+  }
+}
+
+async function askBranchName(repo: string, branches: string[]): Promise<string | undefined> {
+  return vscode.window.showInputBox({
+    prompt: 'New branch name',
+    placeHolder: 'feat/my-change',
+    validateInput: async (v) => validateNewBranchName(v, branches) ?? (await validateRefFormat(repo, v)) ?? undefined,
+  });
+}
+
+async function askBase(repo: string, branches: string[], current: string): Promise<string | undefined> {
+  const ordered = [current, ...branches.filter((b) => b !== current)];
+  const pick = await vscode.window.showQuickPick(
+    ordered.map((b) => ({ label: b, description: b === current ? 'current' : undefined })),
+    { placeHolder: 'Base branch for the new worktree' },
+  );
+  return pick?.label;
+}
+
+async function pickWorktree(sv: Services, repo: string): Promise<Target | undefined> {
+  const rv = sv.refresher.current.repos.find((r) => r.root === repo);
+  const choices = orderWorktreeChoices(
+    (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
+  );
+  const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
+  if (!pick) return undefined;
+  if (pick.type === 'existing') {
+    const wv = rv?.worktrees.find((w) => w.worktree.path === pick.path);
+    return {
+      repo, worktreePath: pick.path, branch: pick.branch ?? path.basename(pick.path),
+      base: wv?.base ?? (await currentBranch(repo)) ?? 'HEAD', isNew: false, existingBranch: true,
+    };
+  }
+  const branches = await listBranches(repo).catch(() => [] as string[]);
+  const branch = await askBranchName(repo, branches);
+  if (!branch) return undefined;
+  let base = (await currentBranch(repo)) ?? 'HEAD';
+  if (pick.type === 'newWithBase') {
+    const chosen = await askBase(repo, branches, base);
+    if (!chosen) return undefined;
+    base = chosen;
+  }
+  return {
+    repo, worktreePath: defaultWorktreePath(repo, branch, sv.settings().worktreeRoot), branch, base,
+    isNew: true, existingBranch: branches.includes(branch),
+  };
+}
+
+function targetFromArg(arg: WorktreeArg): Target {
+  const wv = 'w' in arg ? arg.w : arg;
+  const base = ('base' in wv ? wv.base : undefined) ?? 'HEAD';
+  return {
+    repo: wv.repo, worktreePath: wv.worktree.path, branch: wv.worktree.branch ?? path.basename(wv.worktree.path),
+    base, isNew: false, existingBranch: true,
+  };
+}
+
+async function pickGpu(sv: Services, repo: string): Promise<GpuSelection | undefined | null> {
+  if (!getSettings(vscode.Uri.file(repo)).gpuPicker) return { mode: 'unset' };
+  const gpus = await listGpus();
+  if (gpus.length === 0) return { mode: 'unset' };
+  const entries = (await sv.registry.list()).map((e) => ({ sessionName: e.sessionName, env: e.env }));
+  const items = gpuChoices(gpus, entries);
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: 'GPU visibility (CUDA_VISIBLE_DEVICES)' });
+  if (!pick) return null;
+  if (pick.value !== 'custom') return pick.value;
+  const text = await vscode.window.showInputBox({
+    prompt: 'GPU indices, comma-separated', placeHolder: '0,1',
+    validateInput: (v) => (parseGpuList(v) ? undefined : 'Enter indices like 0,1'),
+  });
+  const ids = text === undefined ? null : parseGpuList(text);
+  return ids ? { mode: 'ids', ids } : null;
+}
+
+async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Promise<void> {
+  const settings = sv.settings();
+  const providers = mergeProviders(BUILTIN_PROVIDERS, settings.providers);
+  const provider = await pickProvider(providers, state.get<string>(LAST_PROVIDER_KEY));
+  if (!provider) return;
+
+  let target: Target | undefined;
+  if (arg) {
+    target = targetFromArg(arg);
+  } else {
+    const repo = await pickRepo(sv);
+    if (!repo) return;
+    target = await pickWorktree(sv, repo);
+  }
+  if (!target) return;
+
+  const name = await vscode.window.showInputBox({
+    prompt: 'Session name',
+    value: defaultSessionName(target.repo, target.branch),
+    validateInput: (v) => (v.trim() === '' ? 'A session name is required' : undefined),
+  });
+  if (!name) return;
+
+  const gpu = await pickGpu(sv, target.repo);
+  if (!gpu) return;
+
+  const live = sv.refresher.current.sessions.filter(
+    (s) => !s.session.isView && s.managed && s.session.tags?.worktree === target.worktreePath,
+  );
+  if (live.length > 0) {
+    const ok = await vscode.window.showWarningMessage(
+      `${target.worktreePath} already has a live agent session (${live.map((s) => s.session.name).join(', ')}).`,
+      { modal: true }, 'Launch anyway',
+    );
+    if (ok !== 'Launch anyway') return;
+  }
+
+  await state.update(LAST_PROVIDER_KEY, provider.id);
+  try {
+    const folder = vscode.Uri.file(target.repo);
+    const cfg = await loadRepoConfig(target.repo, getSettings(folder).worktreeSetup);
+    if (target.isNew) {
+      await addWorktree(target.repo, {
+        path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
+      });
+      const res = await runWorktreeSetup(target.repo, target.worktreePath, cfg);
+      if (res.skipped.length > 0) {
+        void vscode.window.showInformationMessage(`Worktree setup skipped: ${res.skipped.join(', ')}`);
+      }
+    }
+    const defaults = settings.tmuxDefaults.map(parseDefaultLine).filter((o): o is ParsedOption => o !== null);
+    const req: LaunchRequest = {
+      provider, repo: target.repo, worktree: target.worktreePath, branch: target.branch, base: target.base,
+      sessionName: name, gpu, extraEnv: cfg.env, runSetupCommand: target.isNew, setupCommand: cfg.setup,
+    };
+    const { sessionId } = await createManagedSession(
+      { tmux: sv.tmux, registry: sv.registry, stateDir: sv.stateDir, notifierPath: sv.notifierPath, defaults, remoteControl: settings.remoteControl },
+      req,
+    );
+    await sv.refresher.refreshNow();
+    await sv.refresher.refreshGit();
+    const created = sv.refresher.current.sessions.find((s) => s.session.id === sessionId);
+    if (created) sv.terminals.openSession(created.session);
+  } catch (e) {
+    void vscode.window.showErrorMessage(`New agent session failed: ${errText(e)}`);
+  }
+}
+
+export function registerNewSession(sv: Services, state: vscode.Memento): vscode.Disposable[] {
+  return [
+    vscode.commands.registerCommand('agentTmux.newSession', () => run(sv, state)),
+    vscode.commands.registerCommand('agentTmux.newSessionInWorktree', (arg?: WorktreeArg) => run(sv, state, arg)),
+  ];
+}

@@ -21,3 +21,12 @@
 - Adopt: with an unmanaged tmux session (`tmux new -s manual`), right-click, Adopt Session as Managed, pick a provider and worktree. The session gains the managed menus, `tmux show -t manual @atm_managed` prints 1, and `<stateDir>/sessions/<id>.json` exists.
 - Pin / Unpin: an unrelated session under "Other tmux sessions" moves into the main list after Pin, and back to "Other" after Unpin.
 - From the command palette (no node), each command uses the focused tmux terminal's session, or asks which session/window/pane.
+
+## New agent session
+
+- Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @atm_provider` is correct.
+- Run `echo $CUDA_VISIBLE_DEVICES` in a "shell beside agent" pane: it matches the GPU pick (unset for "All GPUs", empty for "No GPU"). GPU items show `used by: <session>` for GPUs claimed by other sessions.
+- Start from an orphaned worktree (listed first, described `orphaned`): no setup runs and no files are copied.
+- Start a second agent on the same worktree: a modal warns, and "Launch anyway" proceeds.
+- "Choose base…" asks for a base branch; plain "New worktree…" uses the current branch. Escape at any step creates nothing.
+- Branch names that git rejects (`a..b`) or that already exist are refused in the input box.

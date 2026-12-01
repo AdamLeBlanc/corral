@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { registerNewSession } from './commands/newSession';
 import { registerTmuxControls } from './commands/tmuxControls';
 import { Refresher } from './services/refresher';
 import type { Services } from './services/services';
@@ -63,6 +64,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     ...registerTmuxControls(services),
+    ...registerNewSession(services, context.globalState),
     vscode.commands.registerCommand('agentTmux.sendPrefix', () =>
       vscode.commands.executeCommand('workbench.action.terminal.sendSequence', { text: '\u0002' }),
     ),

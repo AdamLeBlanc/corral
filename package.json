@@ -145,6 +145,18 @@
         "command": "agentTmux.unpinSession",
         "title": "Unpin Session",
         "category": "Agent tmux"
+      },
+      {
+        "command": "agentTmux.newSession",
+        "title": "New Agent Session…",
+        "category": "Agent tmux",
+        "icon": "$(add)"
+      },
+      {
+        "command": "agentTmux.newSessionInWorktree",
+        "title": "New Agent Session in Worktree…",
+        "category": "Agent tmux",
+        "icon": "$(add)"
       }
     ],
     "keybindings": [
@@ -268,6 +280,13 @@
           "command": "agentTmux.splitHorizontal",
           "when": "view == agentTmux.sessions && viewItem == pane",
           "group": "inline@0"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "agentTmux.newSession",
+          "when": "view == agentTmux.sessions",
+          "group": "navigation"
         }
       ]
     },
