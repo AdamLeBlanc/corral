@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   addWorktree,
   branchDirName,
+  branchSafety,
   currentBranch,
   defaultBranch,
   defaultWorktreePath,
+  deleteBranch,
   listBranches,
   listWorktrees,
   removeWorktree,
@@ -46,7 +48,8 @@ describe('worktrees', () => {
     await git(wt, 'commit', '-q', '-m', 'add');
     expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 1 });
 
-    await removeWorktree(repo, wt, { force: true, deleteBranch: 'feat/x' });
+    await removeWorktree(repo, wt, { force: true });
+    await deleteBranch(repo, 'feat/x');
     expect(await listWorktrees(repo)).toHaveLength(1);
     expect(await listBranches(repo)).not.toContain('feat/x');
   });
@@ -60,8 +63,59 @@ describe('worktrees', () => {
     expect(await listTrackedAndUntracked(wt)).toEqual([]);
     expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 0 });
     expect((await listWorktrees(repo))[1].prunable).toBe(true);
-    await removeWorktree(repo, wt, { force: true, deleteBranch: 'gone' });
+    await removeWorktree(repo, wt, { force: true });
     expect(await listWorktrees(repo)).toHaveLength(1);
+  });
+
+  it('deletes an unmerged branch whose commits are only on the base remote', async () => {
+    const repo = await makeRepo();
+    // origin/main points at the initial commit; the branch adds a commit that
+    // origin/main then takes, while local main is moved back so `branch -d` refuses.
+    const base = (await git(repo, 'rev-parse', 'HEAD')).trim();
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', base);
+    const wt = defaultWorktreePath(repo, 'feat/y');
+    await addWorktree(repo, { path: wt, branch: 'feat/y', base: 'main', existingBranch: false });
+    await writeIn(wt, 'a.txt', 'a\n');
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'work');
+    const tip = (await git(wt, 'rev-parse', 'HEAD')).trim();
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', tip);
+    await git(repo, 'update-ref', 'refs/heads/main', base);
+    await removeWorktree(repo, wt, { force: false });
+    await deleteBranch(repo, 'feat/y');
+    expect(await listBranches(repo)).not.toContain('feat/y');
+  });
+
+  it('prunes a prunable worktree and reports the branch unpushed commits from the ref', async () => {
+    const repo = await makeRepo();
+    const wt = defaultWorktreePath(repo, 'gone');
+    await addWorktree(repo, { path: wt, branch: 'gone', base: 'main', existingBranch: false });
+    await writeIn(wt, 'g.txt', 'g\n');
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'g');
+    await rm(wt, { recursive: true });
+    expect(await branchSafety(repo, 'gone', 'main')).toEqual({ unpushed: 1 });
+    await removeWorktree(repo, wt, { force: false });
+    expect(await listWorktrees(repo)).toHaveLength(1);
+    expect(await listBranches(repo)).toContain('gone');
+    await deleteBranch(repo, 'gone');
+    expect(await listBranches(repo)).not.toContain('gone');
+  });
+
+  it('branchSafety counts commits against the upstream when one is set', async () => {
+    const repo = await makeRepo();
+    const base = (await git(repo, 'rev-parse', 'HEAD')).trim();
+    await git(repo, 'branch', 'up');
+    await git(repo, 'update-ref', 'refs/remotes/origin/up', base);
+    await git(repo, 'config', 'branch.up.remote', 'origin');
+    await git(repo, 'config', 'branch.up.merge', 'refs/heads/up');
+    expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 0 });
+    const wt = defaultWorktreePath(repo, 'up2');
+    await addWorktree(repo, { path: wt, branch: 'up', existingBranch: true });
+    await writeIn(wt, 'u.txt', 'u\n');
+    await git(wt, 'add', '.');
+    await git(wt, 'commit', '-q', '-m', 'u');
+    expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 1 });
   });
 
   it('attaches an existing branch', async () => {

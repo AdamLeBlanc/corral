@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanupOptions } from '../../../src/commands/cleanupPlan';
+import { branchWarning, cleanupOptions } from '../../../src/commands/cleanupPlan';
 import type { WorktreeView } from '../../../src/model/types';
 
 function wt(o: { isMain?: boolean; prunable?: boolean } = {}): WorktreeView {
@@ -61,5 +61,19 @@ describe('cleanupOptions', () => {
       ask: true,
       warning: 'Could not check for uncommitted or unpushed work.',
     });
+  });
+});
+
+describe('branchWarning', () => {
+  it('warns about unpushed commits on the branch of a prunable worktree', () => {
+    expect(branchWarning(2)).toBe('If the branch is deleted, 2 unpushed commit(s) will be lost.');
+  });
+
+  it('has no warning when the branch has nothing unpushed', () => {
+    expect(branchWarning(0)).toBeNull();
+  });
+
+  it('warns that the check failed when unknown', () => {
+    expect(branchWarning(null)).toBe('Could not check for unpushed commits on the branch.');
   });
 });
