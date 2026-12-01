@@ -10,17 +10,17 @@ export function sanitizeSessionName(raw: string): string {
 }
 
 function scopeArgs(scope: OptionScope, target: string | undefined): string[] {
+  if (scope === 'server') return ['-s'];
+  if (scope === 'global') return ['-g'];
+  // Without -t tmux falls back to "the current session", which is whatever it guesses.
+  if (!target) throw new Error(`tmux ${scope} option needs a target`);
   switch (scope) {
-    case 'server':
-      return ['-s'];
-    case 'global':
-      return ['-g'];
     case 'session':
-      return target ? ['-t', target] : [];
+      return ['-t', target];
     case 'window':
-      return ['-w', ...(target ? ['-t', target] : [])];
+      return ['-w', '-t', target];
     case 'pane':
-      return ['-p', ...(target ? ['-t', target] : [])];
+      return ['-p', '-t', target];
   }
 }
 
