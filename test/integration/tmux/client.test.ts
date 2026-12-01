@@ -100,7 +100,7 @@ describe('TmuxClient operations', () => {
       expect(ids(vid).length).toBeGreaterThan(0);
     }));
 
-  it('tags only the new view when another session name shares its prefix', () =>
+  it('leaves a session whose name extends the view name untagged', () =>
     withTmux(async (c) => {
       const sid = await c.newSession({ name: NAME, cwd, env: {} });
       const other = await c.newSession({ name: `${NAME}-viewx`, cwd, env: {} });
