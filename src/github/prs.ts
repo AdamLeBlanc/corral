@@ -76,7 +76,8 @@ export function remoteForRepo(remotes: Array<{ name: string; url: string }>, nam
  * `develop` is not yours. A branch belongs to a PR when it pulls from
  * - `refs/pull/<n>/head` on the base repo (gh's setup for a fork PR without maintainer edits), or
  * - `refs/heads/<head>` on the PR's head repo, given as a URL or a remote name (gh's other setups).
- * A same-repo PR also owns a branch of its head's name that has no upstream at all: its author's own branch.
+ * A same-repo PR also owns a branch of its head's name whose upstream is not some other repo: its author's own
+ * branch, even when pushed without -u (no upstream, or still `origin` + `refs/heads/main`).
  */
 export function matchPrBranches(o: {
   branches: string[];
@@ -95,21 +96,18 @@ export function matchPrBranches(o: {
   for (const branch of o.branches) {
     const up = o.upstreams.get(branch);
     let pr: PullRequest | undefined;
-    if (!up || (!up.remote && !up.merge)) {
+    const repo = repoOf(up?.remote ?? null);
+    const pull = /^refs\/pull\/(\d+)\/head$/.exec(up?.merge ?? '');
+    if (pull) {
+      if (repo === base) pr = o.prs.find((p) => p.number === Number(pull[1]));
+    } else if (repo && up?.merge?.startsWith('refs/heads/')) {
+      const head = up.merge.slice('refs/heads/'.length);
+      const [owner, name] = repo.split('/');
+      pr = o.prs.find((p) => p.headRefName === head && p.headOwner.toLowerCase() === owner
+        && (!p.headRepo || p.headRepo.toLowerCase() === name));
+    }
+    if (!pr && !pull && (repo === null || repo === base)) {
       pr = o.prs.find((p) => !p.isCrossRepository && p.headRefName === branch);
-    } else {
-      const repo = repoOf(up.remote);
-      const pull = /^refs\/pull\/(\d+)\/head$/.exec(up.merge ?? '');
-      if (pull) {
-        if (repo === base) pr = o.prs.find((p) => p.number === Number(pull[1]));
-      } else if (repo && up.merge?.startsWith('refs/heads/')) {
-        const head = up.merge.slice('refs/heads/'.length);
-        pr = o.prs.find((p) => {
-          const [owner, name] = repo.split('/');
-          return p.headRefName === head && p.headOwner.toLowerCase() === owner
-            && (!p.headRepo || p.headRepo.toLowerCase() === name);
-        });
-      }
     }
     if (pr) result.set(branch, pr);
   }
@@ -153,19 +151,19 @@ export async function checkoutPr(
 }
 
 /**
- * Adds a worktree at path, detached at base, then lets `gh pr checkout` set up the PR's branch, named
- * expectedBranch, inside it. Returns the branch gh checked out. If gh fails, the worktree is removed, and so is the PR's branch if gh had just created
+ * Adds a worktree at path, detached at base, then lets `gh pr checkout` set up the PR's branch inside it, named
+ * ghBranch when given (else gh names it; expectedBranch is the name expected). Returns the branch gh checked out. If gh fails, the worktree is removed, and so is the PR's branch if gh had just created
  * it (expectedBranch, or whatever the worktree had checked out). A branch that already existed and that gh moved
  * stays where gh left it.
  */
 export async function checkoutPrWorktree(
   repo: string,
-  o: { path: string; base: string; number: number; expectedBranch: string; run?: GhRunner },
+  o: { path: string; base: string; number: number; expectedBranch: string; ghBranch?: string; run?: GhRunner },
 ): Promise<string> {
   const before = new Set(await listBranches(repo));
   await addWorktree(repo, { path: o.path, branch: o.expectedBranch, base: o.base, existingBranch: false, detach: true });
   try {
-    await checkoutPr(o.path, o.number, { branch: o.expectedBranch, run: o.run });
+    await checkoutPr(o.path, o.number, { branch: o.ghBranch, run: o.run });
     const checkedOut = await currentBranch(o.path);
     if (!checkedOut) throw new Error(`gh pr checkout ${o.number} did not leave a branch checked out.`);
     return checkedOut;

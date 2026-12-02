@@ -1,7 +1,7 @@
 import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, prLocalBranch, remoteBranchChoices,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, prGhBranch, prLocalBranch, remoteBranchChoices,
   validateNewBranchName,
 } from '../../../src/commands/newSessionModel';
 import type { PullRequest } from '../../../src/github/prs';
@@ -149,6 +149,11 @@ describe('PR choices', () => {
     expect(out[2]).toMatchObject({ type: 'existing', description: 'PR #10' });
     expect(out.filter((i) => i.type === 'pr').map((i) => (i.type === 'pr' ? i.pr.number : 0))).toEqual([12]);
     expect(out.find((i) => i.type === 'branch')).toMatchObject({ branch: 'develop', label: '$(git-branch) develop' });
+  });
+  it("prGhBranch passes --branch only when the name differs from the head branch, leaving gh's own naming otherwise", () => {
+    const bob = { ...pr(12, true, 'patch-1'), headOwner: 'bob' };
+    expect(prGhBranch(bob, 'patch-1')).toBeUndefined();
+    expect(prGhBranch(bob, 'bob/patch-1')).toBe('bob/patch-1');
   });
   it('prBranchName reuses the branch the PR owns, else picks a name no other branch has', () => {
     const bob = { ...pr(12, true, 'patch-1'), headOwner: 'bob' };

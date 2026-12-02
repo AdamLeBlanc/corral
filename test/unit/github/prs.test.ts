@@ -130,5 +130,7 @@ describe('matchPrBranches', () => {
     expect(match({ 'feat/login': { remote: 'origin', merge: 'refs/heads/feat/login' } }).get('feat/login')?.number).toBe(20);
     expect(match({}, ['feat/login']).get('feat/login')?.number).toBe(20);
     expect(match({ 'feat/login': { remote: 'bob', merge: 'refs/heads/feat/login' } }).size).toBe(0);
+    // Branched from origin/main and pushed without -u: still the author's own branch.
+    expect(match({ 'feat/login': { remote: 'origin', merge: 'refs/heads/main' } }).get('feat/login')?.number).toBe(20);
   });
 });

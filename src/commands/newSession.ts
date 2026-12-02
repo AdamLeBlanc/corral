@@ -17,7 +17,7 @@ import { createManagedSession, type LaunchRequest } from '../services/sessionLau
 import { getSettings } from '../settings';
 import { runWorktreeSetup } from '../worktree/setup';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, prGhBranch, validateNewBranchName,
   type GpuSelection,
 } from './newSessionModel';
 
@@ -38,10 +38,11 @@ interface Target {
   /** The worktree has a detached HEAD; `branch` then holds its directory name. */
   detached?: boolean;
   /**
-   * PR picks only: the worktree starts detached at `base` and `gh pr checkout <number> --branch <branch>` sets up
-   * the branch inside it (prBranchName chose `branch`). The branch gh reports afterwards is the one used.
+   * PR picks only: the worktree starts detached at `base` and `gh pr checkout <number>` sets up the branch inside
+   * it, with `--branch <ghBranch>` when prBranchName chose a name other than the head's. The branch gh reports
+   * afterwards is the one used.
    */
-  pr?: { number: number };
+  pr?: { number: number; ghBranch?: string };
 }
 
 const errText = (e: unknown): string => (e instanceof GitError ? e.stderr.trim() || e.message : e instanceof Error ? e.message : String(e));
@@ -170,7 +171,7 @@ async function prTarget(sv: Services, repo: string, pr: PullRequest, remote: str
   else base = await defaultBranch(repo).catch(() => 'HEAD');
   return {
     repo, worktreePath: defaultWorktreePath(repo, branch, sv.settings().worktreeRoot), branch, base,
-    isNew: true, existingBranch: false, pr: { number: pr.number },
+    isNew: true, existingBranch: false, pr: { number: pr.number, ghBranch: prGhBranch(pr, branch) },
   };
 }
 
@@ -243,6 +244,7 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
       if (target.pr) {
         branch = await checkoutPrWorktree(target.repo, {
           path: target.worktreePath, base: target.base, number: target.pr.number, expectedBranch: target.branch,
+          ghBranch: target.pr.ghBranch,
         });
       } else {
         await addWorktree(target.repo, {

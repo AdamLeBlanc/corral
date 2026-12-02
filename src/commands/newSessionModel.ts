@@ -42,6 +42,14 @@ export function prBranchName(
   return `pr-${pr.number}-${n}`;
 }
 
+/**
+ * The `--branch` to give gh: none when the name is the head branch's own, so gh still applies its own naming (it
+ * prefixes a fork head that would shadow the default branch, which prLocalBranch can only guess).
+ */
+export function prGhBranch(pr: PullRequest, branch: string): string | undefined {
+  return branch === pr.headRefName ? undefined : branch;
+}
+
 /** Marks every picker row that comes from a PR. In the label, so typing "PR" filters to them. */
 const PR_TAG = ' (PR)';
 

@@ -119,6 +119,34 @@ describe('checkoutPrWorktree', () => {
     expect(await currentBranch(path)).toBe('fix/51');
   });
 
+  it("passes ghBranch to gh, so a second fork's patch-1 does not land on the first's", async () => {
+    const { src, bare, clone } = await setup();
+    await git(src, 'checkout', '-q', '-b', 'alice');
+    await commit(src, 'alice.txt');
+    await git(src, 'push', '-q', bare, 'alice:refs/pull/10/head');
+    await git(src, 'checkout', '-q', 'main');
+    await git(src, 'checkout', '-q', '-b', 'bob');
+    await commit(src, 'bob.txt');
+    await git(src, 'push', '-q', bare, 'bob:refs/pull/12/head');
+    await git(clone, 'fetch', '-q', 'origin', 'refs/pull/10/head:patch-1');
+    const alice = (await git(clone, 'rev-parse', 'patch-1')).trim();
+    const seen: string[][] = [];
+    // Like gh: the local branch is --branch when given, else the head branch's name.
+    const gh: GhRunner = async (cwd, args) => {
+      seen.push(args);
+      const i = args.indexOf('--branch');
+      await ghForkCheckout(cwd, 'https://github.com/bob/widget.git', Number(args[2]), i >= 0 ? args[i + 1] : 'patch-1');
+      return '';
+    };
+    const path = defaultWorktreePath(clone, 'bob/patch-1');
+    const got = await checkoutPrWorktree(clone, {
+      path, base: 'origin/main', number: 12, expectedBranch: 'bob/patch-1', ghBranch: 'bob/patch-1', run: gh,
+    });
+    expect(seen).toEqual([['pr', 'checkout', '12', '--branch', 'bob/patch-1']]);
+    expect(got).toBe('bob/patch-1');
+    expect((await git(clone, 'rev-parse', 'patch-1')).trim()).toBe(alice);
+  });
+
   it('a failed gh removes the worktree and the branch it created', async () => {
     const { src, bare, clone } = await setup();
     await git(src, 'checkout', '-q', '-b', 'contrib');
