@@ -18,6 +18,7 @@ async function waitFor(cond: () => Promise<boolean>): Promise<void> {
 describe('sanitizeSessionName', () => {
   it('replaces dots/colons and collapses whitespace', () => {
     expect(sanitizeSessionName('  a.b:c   d ')).toBe('a-b-c-d');
+    expect(sanitizeSessionName('a\\037b')).toBe('a-037b');
     expect(NAME).toBe('my-repo-feat-x');
   });
 });

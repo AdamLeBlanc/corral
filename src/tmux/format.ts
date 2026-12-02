@@ -1,15 +1,6 @@
 import type { TmuxPane, TmuxSession, TmuxWindow } from './types';
 
-/**
- * Field separator for tmux -F format strings.
- *
- * U+001F (unit separator) looks ideal, but tmux 3.4+ escapes every control byte
- * below 0x20 except TAB as a literal `\NNN` octal sequence in format output, so
- * a US delimiter arrives as the four characters `\037` and parsing breaks. Older
- * tmux under a non-UTF-8 locale (e.g. LANG=C) does the same. TAB is preserved
- * verbatim; TmuxClient always passes `-u` so a C locale does not rewrite it to `_`.
- */
-export const SEP = '\t';
+export const SEP = '\u001f';
 
 const fmt = (fields: string[]): string => fields.map((f) => `#{${f}}`).join(SEP);
 
@@ -54,11 +45,18 @@ export const PANE_FORMAT = fmt([
   '@corral_agent',
 ]);
 
+/**
+ * tmux 3.4+ escapes control characters in command output (vis(3), C-style/octal), so SEP
+ * arrives as the four characters `\037` rather than the byte. Backslashes are not escaped,
+ * so nothing else is decoded: a field holding a literal `\t` may be a real path.
+ */
+const ESCAPED_SEP = '\\037';
+
 function rows(out: string): string[][] {
   return out
     .split('\n')
     .filter((line) => line.length > 0)
-    .map((line) => line.split(SEP));
+    .map((line) => line.split(line.includes(SEP) ? SEP : ESCAPED_SEP));
 }
 
 export function parseSessions(out: string): TmuxSession[] {

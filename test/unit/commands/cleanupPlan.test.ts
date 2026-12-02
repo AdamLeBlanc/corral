@@ -40,6 +40,13 @@ describe('cleanupOptions', () => {
     });
   });
 
+  it('words commits on a fork-following branch as not on the base', () => {
+    expect(
+      cleanupOptions({ worktree: wt(), otherLiveSessions: 0, safety: { dirty: 2, unpushed: 3, notOnBase: 'origin/main' } }).warning,
+    ).toBe(
+      "2 uncommitted change(s) will be lost. If the branch is deleted, 3 commit(s) not on origin/main go with it. Corral could not compare the branch with the PR on GitHub, so any of these commits made here and not pushed will be lost.",
+    );
+  });
   it('warns about unpushed commits', () => {
     expect(cleanupOptions({ worktree: wt(), otherLiveSessions: 0, safety: { dirty: 0, unpushed: 3 } }).warning).toBe(
       '3 unpushed commit(s) will be lost.',
@@ -66,14 +73,19 @@ describe('cleanupOptions', () => {
 
 describe('branchWarning', () => {
   it('warns about unpushed commits on the branch of a prunable worktree', () => {
-    expect(branchWarning(2)).toBe('If the branch is deleted, 2 unpushed commit(s) will be lost.');
+    expect(branchWarning({ unpushed: 2 })).toBe('If the branch is deleted, 2 unpushed commit(s) will be lost.');
   });
 
   it('has no warning when the branch has nothing unpushed', () => {
-    expect(branchWarning(0)).toBeNull();
+    expect(branchWarning({ unpushed: 0 })).toBeNull();
   });
 
   it('warns that the check failed when unknown', () => {
     expect(branchWarning(null)).toBe('Could not check for unpushed commits on the branch.');
+  });
+  it("says what was counted for a branch that follows a fork", () => {
+    expect(branchWarning({ unpushed: 3, notOnBase: 'origin/main' })).toBe(
+      "If the branch is deleted, 3 commit(s) not on origin/main go with it. Corral could not compare the branch with the PR on GitHub, so any of these commits made here and not pushed will be lost.",
+    );
   });
 });

@@ -59,6 +59,7 @@ The first versions will be pre-releases. Once Corral is in the stores:
 - **git**
 - **Linux, WSL or a remote.** Corral is a workspace extension, so with Remote - SSH, WSL or a dev container it runs on the **remote** side. Install tmux, git and your agent CLIs there.
 - **An agent CLI** on the `PATH`: `claude`, `codex`, or [your own](docs/configuration.md#adding-a-provider).
+- **GitHub CLI (`gh`), optional:** installed and signed in (`gh auth login`). Needed only to [review pull requests](#-size-up-a-pull-request).
 
 ## 🪢 Rope your first agent
 
@@ -67,6 +68,25 @@ The first versions will be pre-releases. Once Corral is in the stores:
 3. Name a branch. Corral makes the worktree and your agent starts in its own terminal. Yeehaw.
 
 When it needs you, the bell rings. Press `Ctrl+Alt+N` (`Cmd+Alt+N` on macOS) to jump to the longest-waiting session.
+
+Sessions are named after the last part of the branch (`feat/login` rides as `login`). Rename one any time with **Rename Session**.
+
+## 🔎 Size up a pull request
+
+A new rider wants to join the outfit? Look their work over before you let them in.
+
+> Requires the [GitHub CLI](https://cli.github.com/) (`gh`), installed and signed in with `gh auth login`. Without it, pull requests simply don't show up in the picker.
+
+1. Click **+** (New Agent Session…). Open pull requests, forks included, are listed after your worktrees as `#51 <title> (PR)`, with the author and whether it comes from a fork. Worktrees and branches that belong to a PR are marked `(PR)` too.
+2. Pick one. Corral makes a worktree and runs `gh pr checkout` in it, so the branch is set up the same way `gh` always does it. Your agent starts there in a session named after the branch.
+3. The worktree's base is the branch the PR targets, so its **Changes** list shows exactly what the PR changes.
+
+What you get depends on where the PR's branch lives:
+
+- **Your own repo:** the PR's real branch (`feat/login`, tracking `origin/feat/login`). Work it like any branch: `git pull` brings in your teammates' commits, and `git push` updates the PR.
+- **A fork:** the contributor's branch, fetched from the PR. `git pull` brings in their new commits. Leave your review on GitHub and let them push the fixes. If the PR allows maintainer edits, `gh` points `git push` at their fork.
+
+When you remove a fork PR's worktree, Corral asks GitHub where the PR's head is and warns only about the commits made here. If it can't compare them (GitHub is unreachable, or the contributor pushed since you checked out), it counts every commit not on the base branch and warns that any made here will be lost.
 
 ## 🗺️ The lay of the land
 

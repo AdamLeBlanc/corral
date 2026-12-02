@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { branchSafety, deleteBranch, removeWorktree, worktreeSafety } from '../git/worktrees';
+import { branchSafety, deleteBranch, removeWorktree, worktreeSafety, type UnpushedCount } from '../git/worktrees';
 import type { SessionsNode } from '../model/sessionsTree';
 import type { WorktreeView } from '../model/types';
 import type { WorktreesNode } from '../model/worktreesTree';
@@ -21,7 +21,7 @@ function findWorktree(sv: Services, repo: string, path: string): WorktreeView | 
 }
 
 /** A failed safety check is "unknown", not "clean": the dialog warns and removal then needs force. */
-async function safetyOf(w: WorktreeView): Promise<{ dirty: number; unpushed: number } | null> {
+async function safetyOf(w: WorktreeView): Promise<{ dirty: number } & UnpushedCount | null> {
   try {
     return await worktreeSafety(w.worktree.path, w.base);
   } catch {
@@ -30,11 +30,11 @@ async function safetyOf(w: WorktreeView): Promise<{ dirty: number; unpushed: num
 }
 
 /** Unpushed commits on a prunable worktree's branch, or null when the check failed. */
-async function branchUnpushedOf(w: WorktreeView): Promise<number | null> {
+async function branchUnpushedOf(w: WorktreeView): Promise<UnpushedCount | null> {
   const branch = w.worktree.branch;
-  if (!branch) return 0; // detached: no branch to lose
+  if (!branch) return { unpushed: 0 }; // detached: no branch to lose
   try {
-    return (await branchSafety(w.repo, branch, w.base)).unpushed;
+    return await branchSafety(w.repo, branch, w.base);
   } catch {
     return null;
   }

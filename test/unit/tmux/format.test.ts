@@ -1,27 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  PANE_FORMAT,
-  SEP,
-  SESSION_FORMAT,
-  WINDOW_FORMAT,
-  parsePanes,
-  parseSessions,
-  parseWindows,
-} from '../../../src/tmux/format';
+import { SEP, parsePanes, parseSessions, parseWindows } from '../../../src/tmux/format';
 
 const sessionLine = (managed: string, view = '', hooks = '') =>
   ['$3', 'my.repo:feat x', '/tmp/a b', '1', '1733000000', managed, 'uuid-1', 'claude', '/w', '/r', 'feat/x', 'main', hooks, view].join(SEP);
-
-describe('SEP', () => {
-  it('is TAB (tmux 3.4+ escapes U+001F as \\037 in format output)', () => {
-    expect(SEP).toBe('\t');
-    expect(SEP).not.toBe('\u001f');
-    for (const fmt of [SESSION_FORMAT, WINDOW_FORMAT, PANE_FORMAT]) {
-      expect(fmt).toContain('\t');
-      expect(fmt).not.toContain('\u001f');
-    }
-  });
-});
 
 describe('parseSessions', () => {
   it('parses a managed session with tags', () => {
@@ -95,5 +76,32 @@ describe('parsePanes', () => {
 
   it('returns [] for empty output', () => {
     expect(parsePanes('')).toEqual([]);
+  });
+});
+
+describe('tmux 3.4+ escaped separator', () => {
+  const escaped = (line: string) => line.split(SEP).join('\\037');
+
+  it('splits sessions on the escaped separator', () => {
+    const [s] = parseSessions(escaped(sessionLine('1')));
+    expect(s.id).toBe('$3');
+    expect(s.path).toBe('/tmp/a b');
+    expect(s.tags?.branch).toBe('feat/x');
+    expect(s.isView).toBe(false);
+  });
+
+  it('splits windows and panes on the escaped separator', () => {
+    expect(parseWindows(escaped(['$0', '@1', '0', 'bash', '1', '0', '5'].join(SEP)))[0].id).toBe('@1');
+    expect(parsePanes(escaped(['$0', '@1', '%2', '0', '1', 'zsh', '/p', '0', '', '0', '1'].join(SEP)))[0]).toMatchObject({
+      id: '%2',
+      currentPath: '/p',
+      isAgent: true,
+    });
+  });
+
+  it('leaves other backslashes alone', () => {
+    const [s] = parseSessions(escaped(['$1', 'a\\tb', '/tmp/back\\to', '0', '1', '', '', '', '', '', '', '', '', ''].join(SEP)));
+    expect(s.name).toBe('a\\tb');
+    expect(s.path).toBe('/tmp/back\\to');
   });
 });

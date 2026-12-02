@@ -4,9 +4,13 @@ import type { CorralTags, TmuxSnapshot } from './types';
 
 export type OptionScope = 'server' | 'global' | 'session' | 'window' | 'pane';
 
-/** tmux 3.2a rewrites '.' and ':' in session names; do it ourselves so names stay predictable. */
+/**
+ * tmux 3.2a rewrites '.' and ':' in session names; do it ourselves so names stay predictable.
+ * Backslashes go too: tmux 3.4+ escapes our field separator as the text `\037`, so a name
+ * holding that text would split a listed row.
+ */
 export function sanitizeSessionName(raw: string): string {
-  return raw.replace(/[.:]/g, '-').trim().replace(/\s+/g, '-');
+  return raw.replace(/[.:\\]/g, '-').trim().replace(/\s+/g, '-');
 }
 
 function scopeArgs(scope: OptionScope, target: string | undefined): string[] {
@@ -55,9 +59,9 @@ export class TmuxClient {
 
   constructor(opts: TmuxClientOptions = {}) {
     this.tmuxPath = opts.tmuxPath ?? 'tmux';
-    // -u: write UTF-8 even when the process locale is C/POSIX, so the TAB field
-    // separator in format.ts is not rewritten to '_' (see SEP there).
     this.prefixArgs = [
+      // Without a UTF-8 locale (common for a VS Code remote server) tmux 3.4 prints non-ASCII
+      // as '_', so worktree paths with accents would not match. -u forces UTF-8 output.
       '-u',
       ...(opts.socketName ? ['-L', opts.socketName] : []),
       ...(opts.configFile ? ['-f', opts.configFile] : []),

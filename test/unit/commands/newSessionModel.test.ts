@@ -1,8 +1,10 @@
 import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, remoteBranchChoices, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, prGhBranch, prLocalBranch, remoteBranchChoices,
+  validateNewBranchName,
 } from '../../../src/commands/newSessionModel';
+import type { PullRequest } from '../../../src/github/prs';
 
 describe('orderWorktreeChoices', () => {
   const wt = (path: string, branch: string | null, state: 'main' | 'active' | 'restorable' | 'orphaned') => ({
@@ -81,8 +83,92 @@ describe('parseGpuList', () => {
 });
 
 describe('defaultSessionName', () => {
-  it('joins repo basename and branch dir and sanitizes', () => {
-    expect(defaultSessionName('/home/a/my.repo', 'feat/demo')).toBe('my-repo-feat-demo');
+  it('uses the last segment of the branch', () => {
+    expect(defaultSessionName('/home/a/my.repo', 'feat/demo', { defaultBranch: 'origin/main' })).toBe('demo');
+    expect(defaultSessionName('/home/a/my.repo', 'pr-51', { defaultBranch: 'main' })).toBe('pr-51');
+    expect(defaultSessionName('/r/corral', 'release/v1.2', { defaultBranch: 'main' })).toBe('v1-2');
+  });
+  it('prefixes the repo for the default branch and detached worktrees', () => {
+    expect(defaultSessionName('/home/a/my.repo', 'main', { defaultBranch: 'origin/main' })).toBe('my-repo-main');
+    expect(defaultSessionName('/r/corral', 'feat-x-review-1', { defaultBranch: 'main', detached: true }))
+      .toBe('corral-feat-x-review-1');
+  });
+});
+
+describe('PR choices', () => {
+  const pr = (number: number, isCrossRepository = true, headRefName = `fix/${number}`): PullRequest => ({
+    number, title: 'fix: disable optional locks', author: 'Not-Ethan', headRefName, headOwner: 'Not-Ethan',
+    headRepo: 'corral', baseRefName: 'main', isCrossRepository,
+  });
+  const owns = (...pairs: Array<[string, PullRequest]>) => new Map(pairs);
+  it('prLocalBranch follows gh: the head branch, owner-prefixed when a fork head shadows the default branch', () => {
+    expect(prLocalBranch(pr(51), 'origin/main')).toBe('fix/51');
+    expect(prLocalBranch(pr(52, false, 'feat/login'), 'main')).toBe('feat/login');
+    expect(prLocalBranch(pr(53, true, 'main'), 'origin/main')).toBe('Not-Ethan/main');
+    expect(prLocalBranch(pr(54, false, 'main'), 'main')).toBe('main');
+  });
+  it('lists PRs after worktrees and before local branches', () => {
+    const out = orderWorktreeChoices(
+      [{ path: '/r', branch: 'main', state: 'main' }, { path: '/r.worktrees/a', branch: 'a', state: 'active' }],
+      ['main', 'a', 'loose'], [], [pr(51)],
+    );
+    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'existing', 'existing', 'pr', 'branch']);
+    expect(out[4]).toMatchObject({
+      label: '$(git-pull-request) #51 fix: disable optional locks (PR)', description: 'Not-Ethan · fork',
+    });
+    const same = orderWorktreeChoices([], [], [], [pr(52, false)]);
+    expect(same[2]).toMatchObject({ type: 'pr', description: 'Not-Ethan · branch' });
+  });
+  it('a PR with a worktree is not listed twice', () => {
+    const p = pr(51);
+    const out = orderWorktreeChoices(
+      [{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'active' }], ['fix/51'], [], [p], owns(['fix/51', p]),
+    );
+    expect(out.some((i) => i.type === 'pr')).toBe(false);
+    expect(out[2]).toMatchObject({ type: 'existing', label: 'fix/51 (PR)', description: 'PR #51' });
+    const orphan = orderWorktreeChoices(
+      [{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'orphaned' }], [], [], [p], owns(['fix/51', p]),
+    );
+    expect(orphan[2]).toMatchObject({ description: 'orphaned · PR #51' });
+  });
+  it("a PR's local branch without a worktree stays listed beside its PR", () => {
+    const p = pr(51);
+    const out = orderWorktreeChoices([], ['fix/51'], [], [p], owns(['fix/51', p]));
+    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr', 'branch']);
+    expect(out[3]).toMatchObject({ branch: 'fix/51', label: '$(git-branch) fix/51 (PR)', description: 'existing branch · PR #51' });
+    const plain = orderWorktreeChoices([{ path: '/r.worktrees/a', branch: 'a', state: 'active' }], ['loose'], [], [p]);
+    expect(plain.filter((i) => i.label.includes('(PR)')).map((i) => i.type)).toEqual(['pr']);
+  });
+  it('fork PRs that share a head branch name are told apart by which PR owns the branch', () => {
+    const alice = { ...pr(10, true, 'patch-1'), headOwner: 'alice' };
+    const bob = { ...pr(12, true, 'patch-1'), headOwner: 'bob' };
+    const out = orderWorktreeChoices(
+      [{ path: '/r.worktrees/patch-1', branch: 'patch-1', state: 'active' }], ['patch-1', 'develop'], [], [alice, bob],
+      owns(['patch-1', alice]),
+    );
+    expect(out[2]).toMatchObject({ type: 'existing', description: 'PR #10' });
+    expect(out.filter((i) => i.type === 'pr').map((i) => (i.type === 'pr' ? i.pr.number : 0))).toEqual([12]);
+    expect(out.find((i) => i.type === 'branch')).toMatchObject({ branch: 'develop', label: '$(git-branch) develop' });
+  });
+  it("prGhBranch passes --branch only when the name differs from the head branch, leaving gh's own naming otherwise", () => {
+    const bob = { ...pr(12, true, 'patch-1'), headOwner: 'bob' };
+    expect(prGhBranch(bob, 'patch-1')).toBeUndefined();
+    expect(prGhBranch(bob, 'bob/patch-1')).toBe('bob/patch-1');
+  });
+  it('prBranchName reuses the branch the PR owns, else picks a name no other branch has', () => {
+    const bob = { ...pr(12, true, 'patch-1'), headOwner: 'bob' };
+    expect(prBranchName(bob, 'main', [], owns())).toBe('patch-1');
+    expect(prBranchName(bob, 'main', ['patch-1'], owns(['patch-1', pr(10, true, 'patch-1')]))).toBe('bob/patch-1');
+    expect(prBranchName(bob, 'main', ['patch-1', 'bob/patch-1'], owns())).toBe('pr-12');
+    expect(prBranchName(bob, 'main', ['patch-1', 'bob/patch-1', 'pr-12'], owns())).toBe('pr-12-2');
+    expect(prBranchName(bob, 'main', ['patch-1', 'mine'], owns(['mine', bob]))).toBe('mine');
+  });
+  it("a same-repo PR's branch is not listed again as a remote branch; a fork's same-named branch is", () => {
+    const remotes = [{ remote: 'origin', branch: 'feat/login' }, { remote: 'origin', branch: 'other' }];
+    const same = orderWorktreeChoices([], [], remotes, [pr(60, false, 'feat/login')]);
+    expect(same.filter((i) => i.type === 'remote').map((i) => i.label)).toEqual(['$(cloud) other']);
+    const fork = orderWorktreeChoices([], [], remotes, [pr(60, true, 'feat/login')]);
+    expect(fork.filter((i) => i.type === 'remote')).toHaveLength(2);
   });
 });
 

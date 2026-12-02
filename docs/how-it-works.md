@@ -5,6 +5,7 @@ What's goin' on under the hat: how Corral knows an agent is waiting, where it ke
 - [Hooks and status](#hooks-and-status)
 - [The notifier](#the-notifier)
 - [State directory](#state-directory)
+- [Git commands](#git-commands)
 - [The tmux tags](#the-tmux-tags)
 - [Known limitations](#known-limitations)
 
@@ -41,6 +42,10 @@ No hook data? Corral falls back to reading the screen:
 
 - `<stateDir>` is `corral.stateDir`, or `$XDG_STATE_HOME/corral` when that's empty (default `~/.local/state/corral`).
 - Status files of sessions that are neither live nor restorable are pruned at startup.
+
+## Git commands
+
+Corral runs Git with `GIT_OPTIONAL_LOCKS=0`, so background reads such as `git status` leave the index alone instead of taking an optional index lock. Commands that need to write, such as creating a worktree, still take their required locks.
 
 ## The tmux tags
 
