@@ -109,6 +109,7 @@ describe('worktrees', () => {
     const repo = await makeRepo();
     const base = (await git(repo, 'rev-parse', 'HEAD')).trim();
     await git(repo, 'branch', 'up');
+    await git(repo, 'remote', 'add', 'origin', repo); // upstream resolution needs a configured remote
     await git(repo, 'update-ref', 'refs/remotes/origin/up', base);
     await git(repo, 'config', 'branch.up.remote', 'origin');
     await git(repo, 'config', 'branch.up.merge', 'refs/heads/up');
@@ -119,6 +120,20 @@ describe('worktrees', () => {
     await git(wt, 'add', '.');
     await git(wt, 'commit', '-q', '-m', 'u');
     expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 1 });
+  });
+
+  it('branchSafety uses the upstream, not the base, when they differ', async () => {
+    const repo = await makeRepo();
+    await git(repo, 'checkout', '-q', '-b', 'up');
+    await writeIn(repo, 'pushed.txt', 'p\n');
+    await git(repo, 'add', '.');
+    await git(repo, 'commit', '-q', '-m', 'pushed');
+    await git(repo, 'remote', 'add', 'origin', repo); // upstream resolution needs a configured remote
+    await git(repo, 'update-ref', 'refs/remotes/origin/up', 'HEAD');
+    await git(repo, 'config', 'branch.up.remote', 'origin');
+    await git(repo, 'config', 'branch.up.merge', 'refs/heads/up');
+    await git(repo, 'checkout', '-q', 'main');
+    expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 0 });
   });
 
   it('attaches an existing branch', async () => {
@@ -187,6 +202,23 @@ describe('remote branches', () => {
     const { clone } = await makeRemoteAndClone();
     await git(clone, 'remote', 'add', 'broken', join(dirname(clone), 'does-not-exist.git'));
     await expect(fetchRemotes(clone, 5000)).rejects.toThrow();
+  });
+
+  it('a tag with the same name as the branch does not hide the branch or its upstream', async () => {
+    const { clone } = await makeRemoteAndClone();
+    const wt = defaultWorktreePath(clone, 'feat/x/y');
+    await addWorktree(clone, { path: wt, branch: 'feat/x/y', track: 'origin/feat/x/y', existingBranch: false });
+    await git(clone, 'tag', 'feat/x/y', 'main');
+    await writeIn(wt, 'a.txt', 'a');
+    await git(wt, 'add', 'a.txt');
+    await git(wt, 'commit', '-qm', 'a');
+    expect(await currentBranch(wt)).toBe('feat/x/y');
+    expect(await listBranches(clone)).toContain('feat/x/y');
+    // Against origin/feat/x/y one commit is unpushed. A missed upstream would count against main and still say 1,
+    // so push it first: then only the upstream comparison gives 0.
+    await git(wt, 'push', '-q', 'origin', 'HEAD:feat/x/y');
+    await git(wt, 'fetch', '-q', 'origin');
+    expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 0 });
   });
 
   it('fetchRemotes with no remotes resolves', async () => {
