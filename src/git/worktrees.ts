@@ -119,31 +119,32 @@ export async function listBranches(repo: string): Promise<string[]> {
 }
 
 /**
+ * The branch's upstream tracking ref, or null when it has none or the ref is gone. Read with for-each-ref because
+ * `refs/heads/<b>@{upstream}` doesn't resolve and a short `<b>@{upstream}` could pick a tag of the same name.
+ */
+async function upstreamRef(cwd: string, branch: string): Promise<string | null> {
+  const out = await runGit(cwd, ['for-each-ref', '--format=%(refname)%00%(upstream)', `refs/heads/${branch}`]);
+  const upstream = out.split('\n').map((l) => l.split('\0')).find(([ref]) => ref === `refs/heads/${branch}`)?.[1];
+  return upstream && (await refExists(cwd, upstream)) ? upstream : null;
+}
+
+/**
  * Commits on a branch that its upstream (or, without one, the base) does not have. Works from the
  * branch ref, so it still answers after the worktree directory is gone. Errors propagate.
  */
 export async function branchSafety(repo: string, branch: string, base: string): Promise<{ unpushed: number }> {
-  let upstream: string | null = null;
-  try {
-    upstream = (await runGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `refs/heads/${branch}@{upstream}`])).trim();
-  } catch {
-    // no upstream configured
-  }
-  const unpushed = Number((await runGit(repo, ['rev-list', '--count', `${upstream ?? base}..refs/heads/${branch}`])).trim());
+  const against = (await upstreamRef(repo, branch)) ?? base;
+  const unpushed = Number((await runGit(repo, ['rev-list', '--count', `${against}..refs/heads/${branch}`])).trim());
   return { unpushed };
 }
 
 export async function worktreeSafety(path: string, base: string): Promise<{ dirty: number; unpushed: number }> {
   if (!existsSync(path)) return { dirty: 0, unpushed: 0 };
   const dirty = (await runGit(path, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
-  let upstream: string | null = null;
-  try {
-    upstream = (await runGit(path, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])).trim();
-  } catch {
-    // no upstream configured
-  }
+  const branch = await currentBranch(path);
+  const against = (branch ? await upstreamRef(path, branch) : null) ?? base;
   // Errors propagate: a failed count must not read as "nothing unpushed".
-  const unpushed = Number((await runGit(path, ['rev-list', '--count', `${upstream ?? base}..HEAD`])).trim());
+  const unpushed = Number((await runGit(path, ['rev-list', '--count', `${against}..HEAD`])).trim());
   return { dirty, unpushed };
 }
 

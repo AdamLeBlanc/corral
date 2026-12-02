@@ -109,6 +109,7 @@ describe('worktrees', () => {
     const repo = await makeRepo();
     const base = (await git(repo, 'rev-parse', 'HEAD')).trim();
     await git(repo, 'branch', 'up');
+    await git(repo, 'remote', 'add', 'origin', repo); // upstream resolution needs a configured remote
     await git(repo, 'update-ref', 'refs/remotes/origin/up', base);
     await git(repo, 'config', 'branch.up.remote', 'origin');
     await git(repo, 'config', 'branch.up.merge', 'refs/heads/up');
@@ -119,6 +120,20 @@ describe('worktrees', () => {
     await git(wt, 'add', '.');
     await git(wt, 'commit', '-q', '-m', 'u');
     expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 1 });
+  });
+
+  it('branchSafety uses the upstream, not the base, when they differ', async () => {
+    const repo = await makeRepo();
+    await git(repo, 'checkout', '-q', '-b', 'up');
+    await writeIn(repo, 'pushed.txt', 'p\n');
+    await git(repo, 'add', '.');
+    await git(repo, 'commit', '-q', '-m', 'pushed');
+    await git(repo, 'remote', 'add', 'origin', repo); // upstream resolution needs a configured remote
+    await git(repo, 'update-ref', 'refs/remotes/origin/up', 'HEAD');
+    await git(repo, 'config', 'branch.up.remote', 'origin');
+    await git(repo, 'config', 'branch.up.merge', 'refs/heads/up');
+    await git(repo, 'checkout', '-q', 'main');
+    expect(await branchSafety(repo, 'up', 'main')).toEqual({ unpushed: 0 });
   });
 
   it('attaches an existing branch', async () => {
