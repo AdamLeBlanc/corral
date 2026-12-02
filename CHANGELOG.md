@@ -9,6 +9,7 @@ The first public release, now called **Corral**. Round up your coding agents.
 - New agent session flow: remote branches without a local copy are offered, fetched when the picker opens.
 - Will be published to the VS Code Marketplace and Open VSX, with a `.vsix` on GitHub Releases. Odd minor versions (like 0.1.x) are pre-releases.
 - Removing a worktree with its branch no longer fails on unmerged branches, and a failed removal no longer leaves an orphaned session.
+- Works with tmux 3.4 (Ubuntu 24.04): new sessions are found, restored and killed instead of failing with "could not be found in tmux". Paths with non-ASCII characters also survive a remote with no UTF-8 locale.
 
 Everything from 0.0.1, the first private build:
 

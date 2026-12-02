@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # tmux prints its format separator (U+001F) literally only in a UTF-8 locale.
+  # Newer tmux prints its format separator (U+001F) literally only in a UTF-8 locale;
+  # tmux 3.4 escapes it as `\037` regardless, which src/tmux/format.ts handles.
   LANG: C.UTF-8
   LC_ALL: C.UTF-8
   TERM: xterm-256color
@@ -58,3 +59,25 @@ jobs:
           name: corral-vsix
           path: '*.vsix'
           if-no-files-found: error
+
+  # ubuntu-latest's tmux respects the locale; Ubuntu 24.04 ships tmux 3.4, which escapes
+  # control characters in -F output. Keep that version covered.
+  integration-tmux-3-4:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux
+          tmux -V
+          npm run test:integration
