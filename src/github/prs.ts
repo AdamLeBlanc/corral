@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { addWorktree, currentBranch, deleteBranch, listBranches, removeWorktree } from '../git/worktrees';
+import { addWorktree, currentBranch, deleteBranch, listBranches, removeWorktree, type BranchUpstream } from '../git/worktrees';
 
 export interface PullRequest {
   number: number;
@@ -9,6 +9,8 @@ export interface PullRequest {
   headRefName: string;
   /** Login of the head repo's owner (the fork's owner for a fork PR). */
   headOwner: string;
+  /** The head repo's name, without the owner. */
+  headRepo: string;
   baseRefName: string;
   isCrossRepository: boolean;
 }
@@ -21,7 +23,7 @@ export interface BaseRepo {
 
 export type GhRunner = (cwd: string, args: string[], timeoutMs: number) => Promise<string>;
 
-const PR_FIELDS = 'number,title,author,headRefName,headRepositoryOwner,baseRefName,isCrossRepository';
+const PR_FIELDS = 'number,title,author,headRefName,headRepositoryOwner,headRepository,baseRefName,isCrossRepository';
 
 /** Runs gh with argv (no shell). gh and git prompts are disabled so a signed-out gh fails instead of waiting. */
 const runGh: GhRunner = (cwd, args, timeoutMs) =>
@@ -41,11 +43,12 @@ const runGh: GhRunner = (cwd, args, timeoutMs) =>
 export function parsePrList(json: string): PullRequest[] {
   const raw = JSON.parse(json) as Array<{
     number: number; title: string; author?: { login?: string }; headRefName: string;
-    headRepositoryOwner?: { login?: string }; baseRefName: string; isCrossRepository: boolean;
+    headRepositoryOwner?: { login?: string }; headRepository?: { name?: string }; baseRefName: string;
+    isCrossRepository: boolean;
   }>;
   return raw.map((p) => ({
     number: p.number, title: p.title, author: p.author?.login ?? '', headRefName: p.headRefName,
-    headOwner: p.headRepositoryOwner?.login ?? '', baseRefName: p.baseRefName, isCrossRepository: p.isCrossRepository,
+    headOwner: p.headRepositoryOwner?.login ?? '', headRepo: p.headRepository?.name ?? '', baseRefName: p.baseRefName, isCrossRepository: p.isCrossRepository,
   }));
 }
 
@@ -65,6 +68,52 @@ function ownerAndName(url: string): string {
 export function remoteForRepo(remotes: Array<{ name: string; url: string }>, nameWithOwner: string): string | null {
   const want = nameWithOwner.toLowerCase();
   return remotes.find((r) => ownerAndName(r.url) === want)?.name ?? null;
+}
+
+/**
+ * Which local branches belong to which PR, decided by the branch's upstream config and never, for a fork PR, by
+ * name alone: two forks often share a head name (GitHub's web editor names every fork branch `patch-1`), and a fork's
+ * `develop` is not yours. A branch belongs to a PR when it pulls from
+ * - `refs/pull/<n>/head` on the base repo (gh's setup for a fork PR without maintainer edits), or
+ * - `refs/heads/<head>` on the PR's head repo, given as a URL or a remote name (gh's other setups).
+ * A same-repo PR also owns a branch of its head's name that has no upstream at all: its author's own branch.
+ */
+export function matchPrBranches(o: {
+  branches: string[];
+  upstreams: Map<string, BranchUpstream>;
+  remotes: Array<{ name: string; url: string }>;
+  baseRepo: string;
+  prs: PullRequest[];
+}): Map<string, PullRequest> {
+  const repoOf = (remote: string | null): string | null => {
+    if (!remote) return null;
+    const url = o.remotes.find((r) => r.name === remote)?.url ?? (/[:/]/.test(remote) ? remote : null);
+    return url ? ownerAndName(url) : null;
+  };
+  const base = o.baseRepo.toLowerCase();
+  const result = new Map<string, PullRequest>();
+  for (const branch of o.branches) {
+    const up = o.upstreams.get(branch);
+    let pr: PullRequest | undefined;
+    if (!up || (!up.remote && !up.merge)) {
+      pr = o.prs.find((p) => !p.isCrossRepository && p.headRefName === branch);
+    } else {
+      const repo = repoOf(up.remote);
+      const pull = /^refs\/pull\/(\d+)\/head$/.exec(up.merge ?? '');
+      if (pull) {
+        if (repo === base) pr = o.prs.find((p) => p.number === Number(pull[1]));
+      } else if (repo && up.merge?.startsWith('refs/heads/')) {
+        const head = up.merge.slice('refs/heads/'.length);
+        pr = o.prs.find((p) => {
+          const [owner, name] = repo.split('/');
+          return p.headRefName === head && p.headOwner.toLowerCase() === owner
+            && (!p.headRepo || p.headRepo.toLowerCase() === name);
+        });
+      }
+    }
+    if (pr) result.set(branch, pr);
+  }
+  return result;
 }
 
 /**
@@ -91,15 +140,21 @@ export async function listOpenPrs(
 /**
  * Runs `gh pr checkout <n>` in cwd (a fresh worktree), so the branch is set up exactly as gh does it: a same-repo
  * PR gets its real branch tracking the remote, a fork PR its head branch with pull (and, when maintainers may
- * edit, push) pointed at the fork. Throws with gh's message on failure.
+ * edit, push) pointed at the fork. `branch` names the local branch (`--branch`), so gh never reuses another PR's
+ * branch of the same name. Throws with gh's message on failure.
  */
-export async function checkoutPr(cwd: string, n: number, o: { run?: GhRunner; timeoutMs?: number } = {}): Promise<void> {
-  await (o.run ?? runGh)(cwd, ['pr', 'checkout', String(n)], o.timeoutMs ?? 120000);
+export async function checkoutPr(
+  cwd: string,
+  n: number,
+  o: { branch?: string; run?: GhRunner; timeoutMs?: number } = {},
+): Promise<void> {
+  const args = ['pr', 'checkout', String(n), ...(o.branch ? ['--branch', o.branch] : [])];
+  await (o.run ?? runGh)(cwd, args, o.timeoutMs ?? 120000);
 }
 
 /**
- * Adds a worktree at path, detached at base, then lets `gh pr checkout` set up the PR's branch inside it. Returns
- * the branch gh checked out. If gh fails, the worktree is removed, and so is the PR's branch if gh had just created
+ * Adds a worktree at path, detached at base, then lets `gh pr checkout` set up the PR's branch, named
+ * expectedBranch, inside it. Returns the branch gh checked out. If gh fails, the worktree is removed, and so is the PR's branch if gh had just created
  * it (expectedBranch, or whatever the worktree had checked out). A branch that already existed and that gh moved
  * stays where gh left it.
  */
@@ -110,7 +165,7 @@ export async function checkoutPrWorktree(
   const before = new Set(await listBranches(repo));
   await addWorktree(repo, { path: o.path, branch: o.expectedBranch, base: o.base, existingBranch: false, detach: true });
   try {
-    await checkoutPr(o.path, o.number, { run: o.run });
+    await checkoutPr(o.path, o.number, { branch: o.expectedBranch, run: o.run });
     const checkedOut = await currentBranch(o.path);
     if (!checkedOut) throw new Error(`gh pr checkout ${o.number} did not leave a branch checked out.`);
     return checkedOut;

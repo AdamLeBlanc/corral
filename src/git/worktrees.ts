@@ -119,6 +119,31 @@ export async function listBranches(repo: string): Promise<string[]> {
   return out.split('\n').filter(Boolean);
 }
 
+/** A branch's `branch.<b>.remote` (a remote name or, for some fork PRs, a URL) and `branch.<b>.merge`. */
+export interface BranchUpstream {
+  remote: string | null;
+  merge: string | null;
+}
+
+/**
+ * Upstream config for every branch that has any. Read from config, not tracking refs: a fork PR checked out by gh
+ * pulls from a URL or from refs/pull/<n>/head, and neither has one.
+ */
+export async function branchUpstreams(repo: string): Promise<Map<string, BranchUpstream>> {
+  // Exits 1 when no key matches.
+  const out = await runGit(repo, ['config', '--get-regexp', '^branch\\..+\\.(remote|merge)$']).catch(() => '');
+  const result = new Map<string, BranchUpstream>();
+  for (const line of out.split('\n')) {
+    const m = /^branch\.(.+)\.(remote|merge) (.*)$/.exec(line);
+    if (!m) continue;
+    const [, branch, key, value] = m;
+    const entry = result.get(branch) ?? { remote: null, merge: null };
+    entry[key as 'remote' | 'merge'] = value;
+    result.set(branch, entry);
+  }
+  return result;
+}
+
 export interface UnpushedCount {
   unpushed: number;
   /**

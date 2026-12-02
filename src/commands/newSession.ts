@@ -6,10 +6,10 @@ import { loadRepoConfig } from '../config/repoConfig';
 import { listGpus } from '../env/gpu';
 import { GitError, runGit } from '../git/exec';
 import {
-  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchRemotes, listBranches,
+  addWorktree, branchUpstreams, currentBranch, defaultBranch, defaultWorktreePath, fetchRemotes, listBranches,
   listRemoteBranches, listRemoteUrls, refExists, type RemoteRef,
 } from '../git/worktrees';
-import { checkoutPrWorktree, listOpenPrs, remoteForRepo, type BaseRepo, type PullRequest } from '../github/prs';
+import { checkoutPrWorktree, listOpenPrs, matchPrBranches, remoteForRepo, type PullRequest } from '../github/prs';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
 import { launcherDeps } from '../services/launcherDeps';
@@ -17,7 +17,7 @@ import { createManagedSession, type LaunchRequest } from '../services/sessionLau
 import { getSettings } from '../settings';
 import { runWorktreeSetup } from '../worktree/setup';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prLocalBranch, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, validateNewBranchName,
   type GpuSelection,
 } from './newSessionModel';
 
@@ -38,8 +38,8 @@ interface Target {
   /** The worktree has a detached HEAD; `branch` then holds its directory name. */
   detached?: boolean;
   /**
-   * PR picks only: the worktree starts detached at `base` and `gh pr checkout <number>` sets up the branch inside
-   * it. `branch` is then only the predicted name (prLocalBranch); the branch gh checks out is used afterwards.
+   * PR picks only: the worktree starts detached at `base` and `gh pr checkout <number> --branch <branch>` sets up
+   * the branch inside it (prBranchName chose `branch`). The branch gh reports afterwards is the one used.
    */
   pr?: { number: number };
 }
@@ -109,13 +109,15 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
   const branches = await listBranches(repo).catch(() => [] as string[]);
   const remotes = await listRemoteBranches(repo).catch(() => [] as RemoteRef[]);
   const defBranch = await defaultBranch(repo).catch(() => 'main');
-  const choices = orderWorktreeChoices(
-    (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
-    branches,
-    remotes,
-    prList?.prs ?? [],
-    defBranch,
-  );
+  const remoteUrls = await listRemoteUrls(repo).catch(() => [] as Array<{ name: string; url: string }>);
+  const worktrees = (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state }));
+  const prBranches = prList
+    ? matchPrBranches({
+      branches: [...new Set([...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))])],
+      upstreams: await branchUpstreams(repo), remotes: remoteUrls, baseRepo: prList.base.nameWithOwner, prs: prList.prs,
+    })
+    : new Map<string, PullRequest>();
+  const choices = orderWorktreeChoices(worktrees, branches, remotes, prList?.prs ?? [], prBranches);
   const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
   if (!pick) return undefined;
   if (pick.type === 'existing') {
@@ -126,7 +128,10 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
       detached: pick.branch === null,
     };
   }
-  if (pick.type === 'pr' && prList) return prTarget(sv, repo, pick.pr, prList.base, defBranch);
+  if (pick.type === 'pr' && prList) {
+    const branch = prBranchName(pick.pr, defBranch, branches, prBranches);
+    return prTarget(sv, repo, pick.pr, remoteForRepo(remoteUrls, prList.base.nameWithOwner), branch);
+  }
   if (pick.type === 'remote') {
     return {
       repo, worktreePath: defaultWorktreePath(repo, pick.branch, sv.settings().worktreeRoot), branch: pick.branch,
@@ -158,9 +163,7 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
  * A PR is checked out by `gh pr checkout`. The base is the PR's target branch, preferring the ref of the remote
  * that points at gh's base repo, so the Changes view shows the PR's own diff.
  */
-async function prTarget(sv: Services, repo: string, pr: PullRequest, baseRepo: BaseRepo, defBranch: string): Promise<Target> {
-  const remote = remoteForRepo(await listRemoteUrls(repo).catch(() => []), baseRepo.nameWithOwner);
-  const branch = prLocalBranch(pr, defBranch);
+async function prTarget(sv: Services, repo: string, pr: PullRequest, remote: string | null, branch: string): Promise<Target> {
   let base: string;
   if (remote && (await refExists(repo, `refs/remotes/${remote}/${pr.baseRefName}`))) base = `${remote}/${pr.baseRefName}`;
   else if (await refExists(repo, `refs/heads/${pr.baseRefName}`)) base = pr.baseRefName;

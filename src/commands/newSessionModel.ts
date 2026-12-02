@@ -15,13 +15,31 @@ export type WorktreeChoice =
   | { type: 'pr'; label: string; description: string; pr: PullRequest };
 
 /**
- * The local branch `gh pr checkout` uses for a PR: the head branch's name, or `<owner>/<name>` for a fork PR whose
- * head branch has the same name as the default branch (gh avoids shadowing it). Used for the worktree directory
- * and to match a PR to an existing worktree; the session itself uses the branch gh actually checked out.
+ * The local branch `gh pr checkout` would pick for a PR: the head branch's name, or `<owner>/<name>` for a fork PR
+ * whose head branch has the same name as the default branch (gh avoids shadowing it). Only the first choice of
+ * prBranchName, which then passes the name to gh.
  */
 export function prLocalBranch(pr: PullRequest, defaultBranch: string): string {
   const short = defaultBranch.slice(defaultBranch.indexOf('/') + 1); // origin/release/2 → release/2
   return pr.isCrossRepository && pr.headRefName === short ? `${pr.headOwner}/${pr.headRefName}` : pr.headRefName;
+}
+
+/**
+ * The local branch to check a PR out into, passed to `gh pr checkout --branch`. The branch the PR already owns
+ * (prBranches, from matchPrBranches) if there is one; else gh's own name, then `<owner>/<head>`, then `pr-<n>`
+ * (`-2`, `-3`, … after it), whichever no local branch has. So a second fork's `patch-1` never lands on the first's.
+ */
+export function prBranchName(
+  pr: PullRequest, defaultBranch: string, branches: string[], prBranches: Map<string, PullRequest>,
+): string {
+  for (const [b, p] of prBranches) if (p.number === pr.number) return b;
+  const taken = new Set(branches);
+  const free = [prLocalBranch(pr, defaultBranch), `${pr.headOwner}/${pr.headRefName}`, `pr-${pr.number}`]
+    .find((b) => !taken.has(b));
+  if (free) return free;
+  let n = 2;
+  while (taken.has(`pr-${pr.number}-${n}`)) n++;
+  return `pr-${pr.number}-${n}`;
 }
 
 /** Marks every picker row that comes from a PR. In the label, so typing "PR" filters to them. */
@@ -57,20 +75,20 @@ export function remoteBranchChoices(remotes: RemoteRef[], localBranches: string[
 
 /**
  * New, choose-base, then orphaned non-main, other non-main, main, open PRs without a worktree, local branches
- * without a worktree, and finally remote-only branches. A PR checked out already shows on its worktree row, and a
- * same-repo PR's branch is not listed again as a remote branch: the PR row checks out that same branch.
+ * without a worktree, and finally remote-only branches. prBranches says which local branch belongs to which PR
+ * (matchPrBranches): a PR whose branch has a worktree shows on that worktree's row instead of its own. A same-repo
+ * PR's branch is not listed again as a remote branch: the PR row checks out that same branch.
  */
 export function orderWorktreeChoices(
   worktrees: WorktreeLike[],
   branches: string[] = [],
   remotes: RemoteRef[] = [],
   prs: PullRequest[] = [],
-  defaultBranch = 'main',
+  prBranches: Map<string, PullRequest> = new Map(),
 ): WorktreeChoice[] {
-  const prByBranch = new Map(prs.map((p) => [prLocalBranch(p, defaultBranch), p]));
   const sameRepoHeads = new Set(prs.filter((p) => !p.isCrossRepository).map((p) => p.headRefName));
   const existing = (w: WorktreeLike): WorktreeChoice => {
-    const pr = w.branch ? prByBranch.get(w.branch) : undefined;
+    const pr = w.branch ? prBranches.get(w.branch) : undefined;
     const parts = [...(w.state === 'orphaned' ? ['orphaned'] : []), ...(pr ? [`PR #${pr.number}`] : [])];
     return {
       type: 'existing',
@@ -81,6 +99,7 @@ export function orderWorktreeChoices(
     };
   };
   const hasWorktree = (b: string): boolean => worktrees.some((w) => w.branch === b);
+  const prsWithWorktree = new Set(worktrees.flatMap((w) => (w.branch ? [prBranches.get(w.branch)?.number] : [])));
   const rest = worktrees.filter((w) => w.state !== 'main');
   return [
     { type: 'new', label: '$(add) New worktree…' },
@@ -89,7 +108,7 @@ export function orderWorktreeChoices(
     ...rest.filter((w) => w.state !== 'orphaned').map(existing),
     ...worktrees.filter((w) => w.state === 'main').map(existing),
     ...prs
-      .filter((p) => !hasWorktree(prLocalBranch(p, defaultBranch)))
+      .filter((p) => !prsWithWorktree.has(p.number))
       .map((p): WorktreeChoice => ({
         type: 'pr',
         label: `$(git-pull-request) #${p.number} ${p.title}${PR_TAG}`,
@@ -100,7 +119,7 @@ export function orderWorktreeChoices(
     ...branches
       .filter((b) => !hasWorktree(b))
       .map((b): WorktreeChoice => {
-        const pr = prByBranch.get(b);
+        const pr = prBranches.get(b);
         return {
           type: 'branch', label: `$(git-branch) ${b}${pr ? PR_TAG : ''}`, branch: b,
           description: pr ? `existing branch · PR #${pr.number}` : 'existing branch',

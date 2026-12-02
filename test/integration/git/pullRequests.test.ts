@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  addWorktree, branchSafety, currentBranch, defaultWorktreePath, listBranches, listRemoteUrls, listWorktrees,
+  addWorktree, branchSafety, branchUpstreams, currentBranch, defaultWorktreePath, listBranches, listRemoteUrls, listWorktrees,
   worktreeSafety,
 } from '../../../src/git/worktrees';
 import { checkoutPrWorktree, type GhRunner } from '../../../src/github/prs';
@@ -156,5 +156,27 @@ describe('listRemoteUrls', () => {
       { name: 'origin', url: bare },
       { name: 'upstream', url: bare },
     ]);
+  });
+});
+
+describe('branchUpstreams', () => {
+  it("reads each branch's remote and merge config, URL remotes and refs/pull included", async () => {
+    const { clone } = await setup();
+    await git(clone, 'branch', 'feat/a.b', 'main');
+    await git(clone, 'config', 'branch.feat/a.b.remote', 'https://github.com/bob/widget.git');
+    await git(clone, 'config', 'branch.feat/a.b.merge', 'refs/heads/patch-1');
+    await git(clone, 'branch', 'patch-1', 'main');
+    await git(clone, 'config', 'branch.patch-1.remote', 'origin');
+    await git(clone, 'config', 'branch.patch-1.merge', 'refs/pull/52/head');
+    await git(clone, 'branch', 'loose', 'main');
+    const up = await branchUpstreams(clone);
+    expect(up.get('feat/a.b')).toEqual({ remote: 'https://github.com/bob/widget.git', merge: 'refs/heads/patch-1' });
+    expect(up.get('patch-1')).toEqual({ remote: 'origin', merge: 'refs/pull/52/head' });
+    expect(up.get('main')).toEqual({ remote: 'origin', merge: 'refs/heads/main' });
+    expect(up.has('loose')).toBe(false);
+  });
+
+  it('is empty when no branch has an upstream', async () => {
+    expect((await branchUpstreams(await makeRepo())).size).toBe(0);
   });
 });
