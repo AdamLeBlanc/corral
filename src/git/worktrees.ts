@@ -100,16 +100,22 @@ export async function defaultBranch(repo: string): Promise<string> {
   return main?.branch ?? main?.head ?? 'HEAD';
 }
 
+/**
+ * The checked-out branch, or null when HEAD is detached. Not `--short`: with a tag of the same name, git shortens
+ * the branch to `heads/<b>`.
+ */
 export async function currentBranch(path: string): Promise<string | null> {
   try {
-    return (await runGit(path, ['symbolic-ref', '--short', '-q', 'HEAD'])).trim() || null;
+    const ref = (await runGit(path, ['symbolic-ref', '-q', 'HEAD'])).trim();
+    return ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
   } catch {
     return null;
   }
 }
 
+/** Local branch names. `lstrip=2`, not `short`, which turns a branch shadowed by a tag into `heads/<b>`. */
 export async function listBranches(repo: string): Promise<string[]> {
-  const out = await runGit(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']);
+  const out = await runGit(repo, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']);
   return out.split('\n').filter(Boolean);
 }
 

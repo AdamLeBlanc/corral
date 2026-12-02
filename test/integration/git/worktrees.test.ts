@@ -204,6 +204,23 @@ describe('remote branches', () => {
     await expect(fetchRemotes(clone, 5000)).rejects.toThrow();
   });
 
+  it('a tag with the same name as the branch does not hide the branch or its upstream', async () => {
+    const { clone } = await makeRemoteAndClone();
+    const wt = defaultWorktreePath(clone, 'feat/x/y');
+    await addWorktree(clone, { path: wt, branch: 'feat/x/y', track: 'origin/feat/x/y', existingBranch: false });
+    await git(clone, 'tag', 'feat/x/y', 'main');
+    await writeIn(wt, 'a.txt', 'a');
+    await git(wt, 'add', 'a.txt');
+    await git(wt, 'commit', '-qm', 'a');
+    expect(await currentBranch(wt)).toBe('feat/x/y');
+    expect(await listBranches(clone)).toContain('feat/x/y');
+    // Against origin/feat/x/y one commit is unpushed. A missed upstream would count against main and still say 1,
+    // so push it first: then only the upstream comparison gives 0.
+    await git(wt, 'push', '-q', 'origin', 'HEAD:feat/x/y');
+    await git(wt, 'fetch', '-q', 'origin');
+    expect(await worktreeSafety(wt, 'main')).toEqual({ dirty: 0, unpushed: 0 });
+  });
+
   it('fetchRemotes with no remotes resolves', async () => {
     const repo = await makeRepo();
     await expect(fetchRemotes(repo)).resolves.toBeUndefined();
