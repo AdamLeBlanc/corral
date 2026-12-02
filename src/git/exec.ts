@@ -25,7 +25,8 @@ export function runGit(
         maxBuffer: 64 * 1024 * 1024,
         encoding: 'utf8',
         timeout: opts.timeoutMs,
-        env: opts.env,
+        // Background reads must not refresh the index and contend with the user's Git commands.
+        env: { ...(opts.env ?? process.env), GIT_OPTIONAL_LOCKS: '0' },
       },
       (err, stdout, stderr) => {
         if (err) reject(new GitError(`git ${args.join(' ')} failed: ${stderr.trim() || err.message}`, stderr));
