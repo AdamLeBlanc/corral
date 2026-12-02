@@ -1,6 +1,8 @@
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addWorktree, defaultWorktreePath, fetchPullRequest, listRemoteUrls } from '../../../src/git/worktrees';
+import {
+  addWorktree, defaultWorktreePath, deleteBranch, fetchPullRequest, listRemoteUrls, worktreeSafety,
+} from '../../../src/git/worktrees';
 import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
 
 afterEach(cleanupRepos);
@@ -37,8 +39,9 @@ describe('fetchPullRequest', () => {
     const tip = await openPr(src, bare, 7, 'contrib', 'pr.txt');
     await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
     expect(await rev(clone, 'pr-7')).toBe(tip);
-    // Stored as the URL so `git pull` fetches refs/pull/7/head (a named remote's refspecs don't include it).
-    expect((await git(clone, 'config', 'branch.pr-7.remote')).trim()).toBe(bare);
+    expect((await git(clone, 'config', 'branch.pr-7.remote')).trim()).toBe('origin');
+    // A per-PR refspec gives pr-7 a real remote-tracking upstream.
+    expect((await git(clone, 'rev-parse', '--abbrev-ref', 'pr-7@{upstream}')).trim()).toBe('origin/pr/7');
     expect((await git(clone, 'config', 'branch.pr-7.merge')).trim()).toBe('refs/pull/7/head');
     const wt = defaultWorktreePath(clone, 'pr-7');
     await addWorktree(clone, { path: wt, branch: 'pr-7', existingBranch: true });
@@ -92,6 +95,64 @@ describe('fetchPullRequest', () => {
     await fetchPullRequest(clone, { source: bare, number: 7, branch: 'pr-7' });
     expect(await rev(clone, 'pr-7')).toBe(tip);
     expect((await git(clone, 'config', 'branch.pr-7.remote')).trim()).toBe(bare);
+  });
+});
+
+describe('fetchPullRequest on an existing pr-N', () => {
+  it('an untouched PR worktree has nothing unpushed', async () => {
+    const { src, bare, clone } = await setup();
+    await openPr(src, bare, 7, 'contrib', 'pr.txt');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    const wt = defaultWorktreePath(clone, 'pr-7');
+    await addWorktree(clone, { path: wt, branch: 'pr-7', existingBranch: true });
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 0 });
+  });
+
+  it('fetching twice does not duplicate the refspec', async () => {
+    const { src, bare, clone } = await setup();
+    await openPr(src, bare, 7, 'contrib', 'pr.txt');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    const specs = (await git(clone, 'config', '--get-all', 'remote.origin.fetch')).split('\n').filter(Boolean);
+    expect(specs.filter((s) => s.includes('refs/pull/7/head'))).toHaveLength(1);
+  });
+
+  it('fast-forwards a pr-N that is behind the PR', async () => {
+    const { src, bare, clone } = await setup();
+    await openPr(src, bare, 7, 'contrib', 'pr.txt');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    await git(src, 'checkout', '-q', 'contrib');
+    await writeIn(src, 'more.txt', 'more\n');
+    await git(src, 'add', '.');
+    await git(src, 'commit', '-q', '-m', 'more');
+    await git(src, 'push', '-q', bare, 'contrib:refs/pull/7/head');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    expect(await rev(clone, 'pr-7')).toBe(await rev(src, 'contrib'));
+  });
+
+  it('refuses a pr-N with local commits and says how to open it', async () => {
+    const { src, bare, clone } = await setup();
+    await openPr(src, bare, 7, 'contrib', 'pr.txt');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    await git(clone, 'checkout', '-q', 'pr-7');
+    await writeIn(clone, 'mine.txt', 'mine\n');
+    await git(clone, 'add', '.');
+    await git(clone, 'commit', '-q', '-m', 'mine');
+    await git(clone, 'checkout', '-q', 'main');
+    const mine = await rev(clone, 'pr-7');
+    await expect(fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' })).rejects.toThrow(
+      /pr-7 has commits that are not in the PR/,
+    );
+    expect(await rev(clone, 'pr-7')).toBe(mine);
+  });
+
+  it('deleteBranch removes the PR refspec and tracking ref', async () => {
+    const { src, bare, clone } = await setup();
+    await openPr(src, bare, 7, 'contrib', 'pr.txt');
+    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
+    await deleteBranch(clone, 'pr-7');
+    expect(await git(clone, 'config', '--get-all', 'remote.origin.fetch')).not.toContain('refs/pull/7/head');
+    expect(await git(clone, 'for-each-ref', 'refs/remotes/origin/pr')).toBe('');
   });
 });
 

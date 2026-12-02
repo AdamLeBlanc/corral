@@ -122,9 +122,10 @@ describe('PR choices', () => {
     const orphan = orderWorktreeChoices([{ path: '/r.worktrees/pr-51', branch: 'pr-51', state: 'orphaned' }], [], [], [pr(51)]);
     expect(orphan[2]).toMatchObject({ description: 'orphaned · PR #51' });
   });
-  it('a pr-N local branch is not listed beside its PR', () => {
+  it('a pr-N local branch without a worktree stays listed beside its PR', () => {
     const out = orderWorktreeChoices([], ['pr-51'], [], [pr(51)]);
-    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr']);
+    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr', 'branch']);
+    expect(out[3]).toMatchObject({ branch: 'pr-51', description: 'existing branch · PR #51' });
   });
 });
 

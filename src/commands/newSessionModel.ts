@@ -85,9 +85,16 @@ export function orderWorktreeChoices(
         description: `${p.author} · ${p.isCrossRepository ? 'fork' : 'branch'}`,
         pr: p,
       })),
+    // A pr-N branch stays listed beside its PR: it's the way back to a branch with local commits.
     ...branches
-      .filter((b) => !hasWorktree(b) && !prByBranch.has(b))
-      .map((b): WorktreeChoice => ({ type: 'branch', label: `$(git-branch) ${b}`, description: 'existing branch', branch: b })),
+      .filter((b) => !hasWorktree(b))
+      .map((b): WorktreeChoice => {
+        const pr = prByBranch.get(b);
+        return {
+          type: 'branch', label: `$(git-branch) ${b}`, branch: b,
+          description: pr ? `existing branch · PR #${pr.number}` : 'existing branch',
+        };
+      }),
     ...remoteBranchChoices(remotes, [...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))]),
   ];
 }

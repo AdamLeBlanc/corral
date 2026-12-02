@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { runGit } from './exec';
+import { GitError, runGit } from './exec';
 
 export interface Worktree {
   path: string;
@@ -66,8 +66,19 @@ export async function removeWorktree(repo: string, path: string, o: { force: boo
 }
 
 /** Force-deletes a branch. Callers warn about unpushed commits first (see branchSafety). */
+/** Deletes a branch; for a PR branch (see fetchPullRequest) also drops its per-PR refspec and tracking ref. */
 export async function deleteBranch(repo: string, branch: string): Promise<void> {
+  const cfg = async (key: string): Promise<string> => (await runGit(repo, ['config', key]).catch(() => '')).trim();
+  const remote = await cfg(`branch.${branch}.remote`);
+  const pr = /^refs\/pull\/(\d+)\/head$/.exec(await cfg(`branch.${branch}.merge`));
   await runGit(repo, ['branch', '-D', branch]);
+  if (!pr || !remote || !(await runGit(repo, ['remote'])).split('\n').includes(remote)) return;
+  const tracking = `refs/remotes/${remote}/pr/${pr[1]}`;
+  const spec = `+${pr[0]}:${tracking}`;
+  // Best effort: the branch is already gone, and a leftover refspec only costs a small extra fetch.
+  const escaped = spec.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  await runGit(repo, ['config', '--unset-all', `remote.${remote}.fetch`, `^${escaped}$`]).catch(() => undefined);
+  await runGit(repo, ['update-ref', '-d', tracking]).catch(() => undefined);
 }
 
 export async function refExists(repo: string, ref: string): Promise<boolean> {
@@ -168,23 +179,52 @@ export async function listRemoteBranches(repo: string): Promise<RemoteRef[]> {
 }
 
 /**
- * Fetches a GitHub PR's head (`refs/pull/<n>/head`) from source (a remote name or URL) into a local branch,
- * then points the branch's upstream at the PR so `git pull` brings in new commits. The fetch is never forced:
- * git refuses, and this throws, if it would drop local commits on the branch.
+ * Fetches a GitHub PR's head (`refs/pull/<n>/head`) from source (a remote name or URL) into a local branch and
+ * makes the PR the branch's upstream, so `git pull` brings in new commits.
  *
- * The upstream is stored as the remote's URL, not its name: `git pull` from a named remote only fetches that
- * remote's configured refspecs (which don't include refs/pull/*), while from a URL it fetches the merge ref.
+ * From a named remote, a per-PR fetch refspec (`+refs/pull/<n>/head:refs/remotes/<remote>/pr/<n>`) is added to
+ * the remote, so the upstream resolves as a remote-tracking branch: `git pull` and `git fetch` keep it fresh and
+ * the cleanup safety check counts only real local commits. From a URL there is no tracking ref; the upstream is
+ * the URL itself, which `git pull` can still fetch from.
+ *
+ * Never forced: an existing branch is only fast-forwarded. If it has commits the PR lacks, this throws and the
+ * branch is untouched; it can still be opened as a plain existing branch.
  */
 export async function fetchPullRequest(repo: string, o: { source: string; number: number; branch: string }): Promise<void> {
   const prRef = `refs/pull/${o.number}/head`;
-  await runGit(repo, ['fetch', o.source, `${prRef}:refs/heads/${o.branch}`], {
-    timeoutMs: 60000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  const names = (await runGit(repo, ['remote'])).split('\n').filter(Boolean);
-  const url = names.includes(o.source) ? (await runGit(repo, ['remote', 'get-url', o.source])).trim() : o.source;
-  await runGit(repo, ['config', `branch.${o.branch}.remote`, url]);
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const isRemote = (await runGit(repo, ['remote'])).split('\n').includes(o.source);
+  let fetched = 'FETCH_HEAD';
+  if (isRemote) {
+    fetched = `refs/remotes/${o.source}/pr/${o.number}`;
+    const spec = `+${prRef}:${fetched}`;
+    const specs = await runGit(repo, ['config', '--get-all', `remote.${o.source}.fetch`]).catch(() => '');
+    if (!specs.split('\n').includes(spec)) await runGit(repo, ['config', '--add', `remote.${o.source}.fetch`, spec]);
+    await runGit(repo, ['fetch', o.source, spec], { timeoutMs: 60000, env });
+  } else {
+    await runGit(repo, ['fetch', o.source, prRef], { timeoutMs: 60000, env });
+  }
+  const sha = (await runGit(repo, ['rev-parse', '--verify', `${fetched}^{commit}`])).trim();
+  const local = `refs/heads/${o.branch}`;
+  if ((await refExists(repo, local)) && !(await isAncestor(repo, local, sha))) {
+    throw new GitError(
+      `${o.branch} has commits that are not in the PR, so it was not updated. Pick the ${o.branch} branch in the list to open it as it is.`,
+      '',
+    );
+  }
+  // `git branch -f` refuses a branch checked out in any worktree, so a stale picker can't desync one.
+  await runGit(repo, ['branch', '-f', o.branch, sha]);
+  await runGit(repo, ['config', `branch.${o.branch}.remote`, o.source]);
   await runGit(repo, ['config', `branch.${o.branch}.merge`, prRef]);
+}
+
+async function isAncestor(repo: string, a: string, b: string): Promise<boolean> {
+  try {
+    await runGit(repo, ['merge-base', '--is-ancestor', a, b]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Every remote with its fetch URL, in `git remote` order. */
