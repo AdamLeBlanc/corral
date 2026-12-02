@@ -5,9 +5,10 @@ import { loadRepoConfig } from '../config/repoConfig';
 import { listGpus } from '../env/gpu';
 import { GitError, runGit } from '../git/exec';
 import {
-  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchRemotes, listBranches, listRemoteBranches,
-  type RemoteRef,
+  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchPullRequest, fetchRemotes, listBranches,
+  listRemoteBranches, listRemoteUrls, refExists, type RemoteRef,
 } from '../git/worktrees';
+import { listOpenPrs, remoteForRepo, type BaseRepo, type PullRequest } from '../github/prs';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
 import { launcherDeps } from '../services/launcherDeps';
@@ -15,7 +16,8 @@ import { createManagedSession, type LaunchRequest } from '../services/sessionLau
 import { getSettings } from '../settings';
 import { runWorktreeSetup } from '../worktree/setup';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, validateNewBranchName, type GpuSelection,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, validateNewBranchName,
+  type GpuSelection,
 } from './newSessionModel';
 
 const LAST_PROVIDER_KEY = 'corral.lastProvider';
@@ -32,6 +34,10 @@ interface Target {
   existingBranch: boolean;
   /** Remote-tracking ref (e.g. `origin/feat/x`) the new local branch should track; remote picks only. */
   track?: string;
+  /** The worktree has a detached HEAD; `branch` then holds its directory name. */
+  detached?: boolean;
+  /** PR picks only: fetch refs/pull/<number>/head from source (remote name or URL) into `branch` first. */
+  pr?: { number: number; source: string };
 }
 
 const errText = (e: unknown): string => (e instanceof GitError ? e.stderr.trim() || e.message : e instanceof Error ? e.message : String(e));
@@ -86,15 +92,15 @@ async function askBase(repo: string, branches: string[], current: string): Promi
 
 async function pickWorktree(sv: Services, repo: string): Promise<Target | undefined> {
   const rv = sv.refresher.current.repos.find((r) => r.root === repo);
-  await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Window, title: 'Fetching remotes…' },
-    async () => {
-      try {
-        await fetchRemotes(repo);
-      } catch (e) {
+  // PRs load alongside the fetch. listOpenPrs never throws: without a working gh there are simply no PR choices.
+  const [, prList] = await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Window, title: 'Fetching remotes and pull requests…' },
+    () => Promise.all([
+      fetchRemotes(repo).catch((e: unknown) => {
         void vscode.window.showWarningMessage(`Could not fetch remotes; showing branches from the last fetch. ${errText(e)}`);
-      }
-    },
+      }),
+      listOpenPrs(repo),
+    ]),
   );
   const branches = await listBranches(repo).catch(() => [] as string[]);
   const remotes = await listRemoteBranches(repo).catch(() => [] as RemoteRef[]);
@@ -102,6 +108,7 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
     (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
     branches,
     remotes,
+    prList?.prs ?? [],
   );
   const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
   if (!pick) return undefined;
@@ -110,8 +117,10 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
     return {
       repo, worktreePath: pick.path, branch: pick.branch ?? path.basename(pick.path),
       base: wv?.base ?? (await currentBranch(repo)) ?? 'HEAD', isNew: false, existingBranch: true,
+      detached: pick.branch === null,
     };
   }
+  if (pick.type === 'pr' && prList) return prTarget(sv, repo, pick.pr, prList.base);
   if (pick.type === 'remote') {
     return {
       repo, worktreePath: defaultWorktreePath(repo, pick.branch, sv.settings().worktreeRoot), branch: pick.branch,
@@ -139,12 +148,29 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
   };
 }
 
+/**
+ * A PR is fetched from the remote that points at gh's base repo (else its URL) into `pr-N`. The base is the PR's
+ * target branch, preferring the remote-tracking ref, so the Changes view shows the PR's own diff.
+ */
+async function prTarget(sv: Services, repo: string, pr: PullRequest, baseRepo: BaseRepo): Promise<Target> {
+  const remote = remoteForRepo(await listRemoteUrls(repo).catch(() => []), baseRepo.nameWithOwner);
+  const branch = prBranchName(pr.number);
+  let base: string;
+  if (remote && (await refExists(repo, `refs/remotes/${remote}/${pr.baseRefName}`))) base = `${remote}/${pr.baseRefName}`;
+  else if (await refExists(repo, `refs/heads/${pr.baseRefName}`)) base = pr.baseRefName;
+  else base = await defaultBranch(repo).catch(() => 'HEAD');
+  return {
+    repo, worktreePath: defaultWorktreePath(repo, branch, sv.settings().worktreeRoot), branch, base,
+    isNew: true, existingBranch: true, pr: { number: pr.number, source: remote ?? baseRepo.url },
+  };
+}
+
 function targetFromArg(arg: WorktreeArg): Target {
   const wv = 'w' in arg ? arg.w : arg;
   const base = ('base' in wv ? wv.base : undefined) ?? 'HEAD';
   return {
     repo: wv.repo, worktreePath: wv.worktree.path, branch: wv.worktree.branch ?? path.basename(wv.worktree.path),
-    base, isNew: false, existingBranch: true,
+    base, isNew: false, existingBranch: true, detached: wv.worktree.branch === null,
   };
 }
 
@@ -181,12 +207,11 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
   }
   if (!target) return;
 
-  const name = await vscode.window.showInputBox({
-    prompt: 'Session name',
-    value: defaultSessionName(target.repo, target.branch),
-    validateInput: (v) => (v.trim() === '' ? 'A session name is required' : undefined),
+  // No name prompt: the default is short and "Rename Session" changes it later. Clashes get -2, -3 at launch.
+  const name = defaultSessionName(target.repo, target.branch, {
+    defaultBranch: await defaultBranch(target.repo).catch(() => 'main'),
+    detached: target.detached,
   });
-  if (!name) return;
 
   const gpu = await pickGpu(sv, target.repo);
   if (!gpu) return;
@@ -207,6 +232,10 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
     const folder = vscode.Uri.file(target.repo);
     const cfg = await loadRepoConfig(target.repo, getSettings(folder).worktreeSetup);
     if (target.isNew) {
+      // A failed PR fetch (e.g. it would drop local commits on pr-N) lands in the catch below; nothing is created.
+      if (target.pr) {
+        await fetchPullRequest(target.repo, { source: target.pr.source, number: target.pr.number, branch: target.branch });
+      }
       await addWorktree(target.repo, {
         path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
         track: target.track,
