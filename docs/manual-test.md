@@ -24,7 +24,8 @@
 
 ## New agent session
 
-- Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @corral_provider` is correct.
+- Click the `+` in the Sessions view title and create a session on new branch `feat/demo`: no session-name prompt appears, the session is named `demo`, the worktree is at `<repo>.worktrees/feat-demo`, the `.env` is copied, the agent starts in an editor terminal, and `tmux show -t <s> @corral_provider` is correct.
+- A session on the repo's main worktree is named `<repo>-main`, and a second session with the same name gets `-2`.
 - The GPU picker states the exact value of each item ("CUDA_VISIBLE_DEVICES unset", "=0", "empty: hides every GPU"), and typing "gpu" in it does not bring up "CPU only". GPU items show `used by: <session>` for GPUs claimed by other sessions.
 - Run `printenv CUDA_VISIBLE_DEVICES; echo "exit=$?"` in a "shell beside agent" pane: it matches the pick (exit=1 for "All GPUs", an empty line and exit=0 for "CPU only", the index for a GPU). The session's description in the Sessions view shows `GPU 0` or `CPU only` (nothing for "All GPUs").
 - Start from an orphaned worktree (listed first, described `orphaned`): no setup runs and no files are copied.
@@ -32,6 +33,8 @@
 - "Choose base…" asks for a base branch; plain "New worktree…" uses the current branch. Escape at any step creates nothing.
 - Branch names that git rejects (`a..b`) or that already exist are refused in the input box.
 - Remote branches: in a repo with a branch that exists only on `origin` (push it from another clone first), run New agent session: a "Fetching remotes…" message shows in the status bar before the picker opens, then the picker lists the remote-only branch after the local ones. Picking it creates a worktree on a local tracking branch (`git -C <worktree> rev-parse --abbrev-ref @{u}` prints `origin/<branch>`), and the branch no longer appears as a remote choice. With the remote unreachable, a "Could not fetch remotes" warning appears and the picker still opens, using the last-fetched remote branches.
+- Pull requests (needs `gh auth login` and a GitHub repo with an open fork PR): the picker lists `#<n> <title>` with `<author> · fork` after the worktrees. Picking one creates branch `pr-<n>` and worktree `<repo>.worktrees/pr-<n>`, the session is named `pr-<n>`, `git -C <worktree> config branch.pr-<n>.merge` prints `refs/pull/<n>/head`, and the Changes view shows only the PR's files. Run New agent session again: the PR is no longer listed on its own, and its worktree row says `PR #<n>`.
+- With `gh auth logout` (or `gh` off the `PATH`), the picker opens with no PR items and no error popup.
 
 ## Attention
 

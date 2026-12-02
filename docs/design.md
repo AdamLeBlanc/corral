@@ -100,8 +100,8 @@ A was chosen.
 A quick-pick flow with as few steps as possible:
 1. Provider (remembers the last one used).
 2. Repo: the current workspace's git repo by default.
-3. Worktree: new (enter a branch name, base defaults to the current branch) or existing worktree/branch.
-4. Optional session name. Defaults to `<repo>-<branch>`, sanitized for tmux.
+3. Worktree: new (enter a branch name, base defaults to the current branch), existing worktree/branch, remote-only branch, or an open pull request. Pull requests come from `gh pr list` and only appear when `gh` is installed and signed in. A PR is fetched from `refs/pull/<n>/head` into a local branch `pr-<n>` whose upstream is the PR (so `git pull` brings in new commits), and the PR's target branch is the base.
+4. No session-name prompt. The name is the last segment of the branch (`feat/demo` becomes `demo`, a PR becomes `pr-51`), with the repo name in front for the default branch and detached worktrees (`corral-main`). Clashes get `-2`, `-3`. "Rename Session" changes it later.
 5. GPU: a quick-pick of the remote host's GPUs, from `nvidia-smi --query-gpu=index,name,memory.used --format=csv`, with "all" and "none" options. It sets `CUDA_VISIBLE_DEVICES`. The step is skipped when there are no NVIDIA GPUs or the user turns it off. Each GPU shows which other sessions already use it.
 
 The extension then:
