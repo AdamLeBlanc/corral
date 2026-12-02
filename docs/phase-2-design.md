@@ -374,3 +374,140 @@ Common practice this design leans on:
 
 - [ ] Legacy `git merge-tree` output is stable enough to parse on git 2.34.
 - [ ] `--name-only` output and exit codes of `merge-tree --write-tree` across 2.38+ versions.
+
+## Group 3: Talking across the fire (last reply, context basket)
+
+### Why saddle up
+
+Two small things make talking to agents nicer:
+- **Reading:** an agent's answer lives in a tmux pane. Long replies scroll away, wrap badly, and markdown shows up as raw text.
+- **Telling:** giving an agent context means retyping paths and line numbers, or copying pieces from three places into one prompt.
+
+There's no felt pain behind either yet. The team found both useful in principle, and that's the bar for Phase 2.
+
+### Goals
+
+- Read an agent's latest reply, or its plan, as rendered markdown in an editor tab, with one click.
+- Gather context from several places (code, diff comments, a screenshot, another agent's reply, a note) and hand it to one agent as one prompt.
+- Bring the planned "send to session" pieces (#39 diff comments, #41 screenshot, Send Selection) together into one way of sending.
+
+### Non-goals
+
+- A full conversation browser (a possible follow-up).
+- Sending a basket to several agents at once (a follow-up).
+- Pasting images from the clipboard (still blocked for a workspace extension, as #41 says).
+- Pressing Enter for the user, or sending anything on a schedule.
+- Showing raw terminal scrollback as "the reply".
+
+### Anti-goals
+
+- A custom chat UI or webview that competes with the terminal.
+- Any send the human didn't trigger. Moving one agent's words to another is fine only because the human does it (#49).
+- Breaking when a provider changes its transcript format: a failed read shows "can't read this reply" and nothing worse.
+
+### Fences already built (constraints)
+
+- `Provider.transcript` (`src/config/providers.ts`) is parsed but unused, and neither built-in provider sets it.
+- **Claude** is started with `--session-id <corralId>`, so its transcript is `~/.claude/projects/<cwd>/<corralId>.jsonl`, where `<cwd>` is the worktree path with `/` and `.` replaced by `-` (seen on this machine). Claude's `Stop` hook payload, already piped to the notifier on stdin, carries `transcript_path`.
+- **Codex** has no session id in Corral today (resume uses `--last`). Its `notify` payload, already passed to the notifier, should carry `last-assistant-message` (to verify). #34's `Stop` hook has `last_assistant_message`.
+- Corral sends no text into agent panes today. There's no `send-keys` or `paste-buffer` in `src/tmux/`. #38 plans the first one: a bracketed paste of the first prompt for providers without `promptArgs`.
+- Workspace extension: transcripts are read on the host where the agent runs, which is right for Remote SSH and WSL.
+
+### Who rides first (dependencies)
+
+- **#33 / #34** (richer hooks): soft. They record `transcript_path` and session ids. Show Last Reply works without them (see Design), but they make it exact.
+- **#38** (first prompt): builds the bracketed-paste helper. The basket reuses it. Hard prerequisite.
+- **#39** (diff comments) and **#41** (screenshot): not shipped yet. They're built on the basket rather than refactored onto it, so the basket ships first or together with them (my call).
+- **#55** (hand off): shares the transcript reader.
+
+### Trails considered (approaches)
+
+#### Reading replies
+
+- **A. Show Last Reply in a markdown preview (chosen).** Small, native, and it builds the transcript reader that #55 needs anyway.
+- **B. A full conversation view.** Nicer for scrolling back, but much more parsing per provider, against formats that change often. A follow-up if needed.
+- **C. A custom webview panel.** Dropped: VS Code's markdown preview already does the job.
+
+#### Where the basket lives
+
+- **1. One basket, with the target picked at send time (chosen).** It fits taking part of agent A's answer plus some code to agent B. Items from another worktree go in as quoted text.
+- **2. A basket per session.** Fits #39's per-worktree comments, but gathering across agents means picking a session on every add.
+
+#### Drafts
+
+Writing a prompt while the agent works is folded into the basket: build it during the turn, send when idle. What's left is one check: do Claude and Codex already hold typed input during a turn? If they do, nothing more is needed. No separate issue.
+
+### Design
+
+#### Transcript reader (shared)
+
+- One reader per transcript type, chosen by `provider.transcript.type`. Built-ins get `{ "type": "claude" }` and `{ "type": "codex" }`. Custom providers can name one of these when their CLI writes the same format.
+- **It answers one question:** the latest reply for a session. That is the text written after the last human prompt, and the plan if the turn ended in plan mode. It returns markdown, or "unavailable" with a reason.
+- **Finding the file, Claude:** the `transcript_path` recorded by #33 when present. Otherwise the derived path above.
+- **Finding the reply, Codex:** the `last-assistant-message` from the latest turn-complete payload, which the notifier saves as a small side file next to the status file (size-capped, written only on turn complete). With #34, from its `Stop` payload or its transcript.
+- **Claude's format, as seen:** JSONL. Human prompts are `user` entries with string content. Tool results are `user` entries with `tool_result` blocks. The reply is the `text` blocks of the `assistant` entries after the last human prompt, joined. A plan is the `ExitPlanMode` tool call's `plan` input.
+- Reads are on demand and on turn end only, never polled. Big files are read from the end.
+
+#### Show Last Reply
+
+- **Where:** an inline action on session rows whose provider has a reader, and **Show Reply** on the "finished" notification next to Open.
+- **What it opens:** a read-only virtual document (`corral-reply:` scheme), shown in VS Code's markdown preview. The title is `Reply · <branch> (<provider>) · <time>`.
+- **Updates:** when the session's turn ends (idle after working), an open tab refreshes in place.
+- **Selections:** a markdown preview's selection can't be read by an extension. **Open as Text** shows the same document as a read-only text editor, where a selection can go into the basket. **Add Reply to Basket** adds the whole reply.
+- **No reader, or the read fails:** the action is hidden, or the tab says why ("no transcript found yet").
+
+#### Context basket
+
+- **Where:** a **Basket** node at the top of the Sessions view, shown only when it has items. It holds one item list per window and survives a reload (workspace state). It isn't shared between windows.
+- **Items you can add:**
+  - **Selection** (editor context menu, **Add to Basket**): file, line range and text.
+  - **File** (Explorer and Changes context menu): the path.
+  - **Diff comment** (#39): file, line, old or new side, and the comment. The basket is where comments are stored (my call): writing a comment in Corral's diff adds the item, and the comment thread is just its view. Deleting either one deletes both, and sending clears both. #39's Send Comments to Session becomes "add this worktree's comments and open Send to…", and an unsent comment survives a refresh while its line is still in the diff, as #39 says.
+  - **Screenshot** (#41's Attach Latest Screenshot): the source image. The copy happens at send time, into the target's readable location (wherever #41 settles its open question), because the target isn't known when the item is added (my call). It goes in the prompt as that path, a third case next to references and quoted text.
+  - **Reply** (whole or selection, from Show Last Reply): text, with its source session.
+  - **Note** (**Add Note…**): free text.
+- **Managing items:** each item has Remove; the node has Clear. Clicking an item opens its source.
+- **Send to…** (Basket node):
+  - A quick pick of live sessions, suggesting the one whose worktree most items came from.
+  - **Items from the target's own worktree** go in as references (`src/auth.ts:40-58`, with the text for selections, so the agent doesn't depend on unsaved buffers).
+  - **Items from other worktrees, or replies,** go in as quoted text with their source named (`From fix-session (codex):`), because the target can't see them.
+  - **Layout:** notes first, then code items grouped by file and ordered by line, then everything else in the order added.
+  - **How it's typed:** one bracketed paste into the agent's pane (`tmux load-buffer` + `paste-buffer -p`), with #38's helper. Enter is never pressed, so the user can edit before sending.
+  - **If a provider mangles or submits a paste** (to verify): that provider falls back to writing the prompt to a file in the state dir and pasting one line, "Read <file> for context", without Enter (my call). This is a per-provider switch, shared with #38's paste.
+  - Sent items are cleared. If the paste fails, nothing is cleared.
+  - A prompt over a size limit asks before pasting.
+- **#39 and #41** keep their own entry points (comments in the diff, the screenshot command) but add to the basket instead of sending on their own. **Send Selection to Session** becomes Add to Basket followed by Send to…; a one-step shortcut is the builder's call.
+
+### Follow-ups (one line each; designed only if needed)
+
+- A full conversation view (approach B).
+- Send a basket to several agents at once.
+- Keep a basket item after sending ("pin").
+
+### Rough terrain (edge cases)
+
+- **The target is mid-turn:** Send to… warns that the agent is working, with Send Anyway and Cancel. Nothing is queued, so nothing is sent on a schedule (my call). If the drafts check shows the CLIs hold input safely, the warning goes away. If it shows they drop or misroute it, Send Anyway goes away too.
+- **The target is on a permission prompt:** a paste could answer the prompt. Send to… refuses while a session needs attention, and says why.
+- **A long paste:** Claude collapses it into "[Pasted text]". That's fine, because the text is still sent (to verify).
+- **A Claude session after `/clear`:** the session id changes, so the derived path points at the old conversation. #33's recorded path fixes this. Until then, the reply may be stale, and the tab shows the transcript's time.
+- **Two windows:** each has its own basket. A send from one is visible in the other only through the terminal.
+- **An item's file was deleted or changed:** a selection is sent with the text captured when it was added, and the reference notes "as of when added".
+
+### Testing
+
+- **Unit:** the Claude reader on captured transcript fixtures (plain reply, a reply with tool calls in between, a plan, an empty turn); the Codex payload reader; prompt layout and path-versus-quote rules; refusing to send while needs-attention.
+- **Integration:** a paste into a pane on the private tmux socket arrives as one block, with no Enter.
+- **Manual:** a reply tab refreshing after a turn; a cross-agent basket send.
+
+### Left to the wrangler
+
+- Whether file paths in a reply become clickable links in the preview.
+- The size limit for a send, and the exact wording of the prompt header.
+- Icons, ordering of item types in menus, and the one-step Send Selection shortcut.
+
+### To verify
+
+- [ ] Claude and Codex hold typed or pasted input during a turn, or not (the drafts check).
+- [ ] Codex's `notify` payload carries `last-assistant-message`.
+- [ ] Claude's transcript path encoding for paths with other special characters.
+- [ ] Bracketed paste into Claude and Codex arrives as one prompt, without sending.
