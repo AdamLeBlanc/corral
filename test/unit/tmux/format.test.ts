@@ -78,3 +78,30 @@ describe('parsePanes', () => {
     expect(parsePanes('')).toEqual([]);
   });
 });
+
+describe('tmux 3.4+ escaped separator', () => {
+  const escaped = (line: string) => line.split(SEP).join('\\037');
+
+  it('splits sessions on the escaped separator', () => {
+    const [s] = parseSessions(escaped(sessionLine('1')));
+    expect(s.id).toBe('$3');
+    expect(s.path).toBe('/tmp/a b');
+    expect(s.tags?.branch).toBe('feat/x');
+    expect(s.isView).toBe(false);
+  });
+
+  it('splits windows and panes on the escaped separator', () => {
+    expect(parseWindows(escaped(['$0', '@1', '0', 'bash', '1', '0', '5'].join(SEP)))[0].id).toBe('@1');
+    expect(parsePanes(escaped(['$0', '@1', '%2', '0', '1', 'zsh', '/p', '0', '', '0', '1'].join(SEP)))[0]).toMatchObject({
+      id: '%2',
+      currentPath: '/p',
+      isAgent: true,
+    });
+  });
+
+  it('leaves other backslashes alone', () => {
+    const [s] = parseSessions(escaped(['$1', 'a\\tb', '/tmp/back\\to', '0', '1', '', '', '', '', '', '', '', '', ''].join(SEP)));
+    expect(s.name).toBe('a\\tb');
+    expect(s.path).toBe('/tmp/back\\to');
+  });
+});

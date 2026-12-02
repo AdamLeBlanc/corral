@@ -45,11 +45,18 @@ export const PANE_FORMAT = fmt([
   '@corral_agent',
 ]);
 
+/**
+ * tmux 3.4+ escapes control characters in command output (vis(3), C-style/octal), so SEP
+ * arrives as the four characters `\037` rather than the byte. Backslashes are not escaped,
+ * so nothing else is decoded: a field holding a literal `\t` may be a real path.
+ */
+const ESCAPED_SEP = '\\037';
+
 function rows(out: string): string[][] {
   return out
     .split('\n')
     .filter((line) => line.length > 0)
-    .map((line) => line.split(SEP));
+    .map((line) => line.split(line.includes(SEP) ? SEP : ESCAPED_SEP));
 }
 
 export function parseSessions(out: string): TmuxSession[] {
