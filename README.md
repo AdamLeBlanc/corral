@@ -86,7 +86,7 @@ What you get depends on where the PR's branch lives:
 - **Your own repo:** the PR's real branch (`feat/login`, tracking `origin/feat/login`). Work it like any branch: `git pull` brings in your teammates' commits, and `git push` updates the PR.
 - **A fork:** the contributor's branch, fetched from the PR. `git pull` brings in their new commits. Leave your review on GitHub and let them push the fixes. If the PR allows maintainer edits, `gh` points `git push` at their fork.
 
-When you remove a fork PR's worktree, Corral can't tell your commits from the contributor's, so it counts the commits not on the base branch and says so.
+When you remove a fork PR's worktree, Corral asks GitHub where the PR's head is and warns only about the commits made here. If it can't compare them (GitHub is unreachable, or the contributor pushed since you checked out), it counts every commit not on the base branch and warns that any made here will be lost.
 
 ## 🗺️ The lay of the land
 

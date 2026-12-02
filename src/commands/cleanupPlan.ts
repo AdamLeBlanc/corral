@@ -22,13 +22,13 @@ export function branchWarning(count: { unpushed: number; notOnBase?: string } | 
 }
 
 /**
- * A branch that follows a fork URL (a fork PR from `gh pr checkout`) has no local copy of its upstream, so the
- * count is commits not on the base. Most are usually the contributor's, already on GitHub; say what was measured.
+ * A fork PR's branch whose PR head on GitHub couldn't be read: the count is commits not on the base, the
+ * contributor's (safe on GitHub) and any made here (lost) together. Say what was measured, and that loss is possible.
  */
 function notOnBaseText(n: number, base: string): string {
   return (
     `${n} commit(s) not on ${base} go with it. ` +
-    "The branch follows a fork, so these may be the contributor's commits, which are safe on GitHub."
+    "Corral could not compare the branch with the PR on GitHub, so any of these commits made here and not pushed will be lost."
   );
 }
 

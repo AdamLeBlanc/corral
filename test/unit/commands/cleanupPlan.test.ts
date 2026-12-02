@@ -44,7 +44,7 @@ describe('cleanupOptions', () => {
     expect(
       cleanupOptions({ worktree: wt(), otherLiveSessions: 0, safety: { dirty: 2, unpushed: 3, notOnBase: 'origin/main' } }).warning,
     ).toBe(
-      "2 uncommitted change(s) will be lost. If the branch is deleted, 3 commit(s) not on origin/main go with it. The branch follows a fork, so these may be the contributor's commits, which are safe on GitHub.",
+      "2 uncommitted change(s) will be lost. If the branch is deleted, 3 commit(s) not on origin/main go with it. Corral could not compare the branch with the PR on GitHub, so any of these commits made here and not pushed will be lost.",
     );
   });
   it('warns about unpushed commits', () => {
@@ -85,7 +85,7 @@ describe('branchWarning', () => {
   });
   it("says what was counted for a branch that follows a fork", () => {
     expect(branchWarning({ unpushed: 3, notOnBase: 'origin/main' })).toBe(
-      "If the branch is deleted, 3 commit(s) not on origin/main go with it. The branch follows a fork, so these may be the contributor's commits, which are safe on GitHub.",
+      "If the branch is deleted, 3 commit(s) not on origin/main go with it. Corral could not compare the branch with the PR on GitHub, so any of these commits made here and not pushed will be lost.",
     );
   });
 });

@@ -50,20 +50,40 @@ describe('PR checkout in a detached worktree', () => {
     expect(await git(clone, 'branch', '--list', 'fix/51')).toBe('');
   });
 
-  it("a fork PR branch's commits count as not on the base, and the result says so", async () => {
+  /** A contributor's two commits on fix/51, pushed to their fork (a local bare repo) and to the base's refs/pull/51/head. */
+  async function forkPr(): Promise<{ clone: string; wt: string; fork: string }> {
     const { src, bare, clone } = await setup();
-    await git(src, 'checkout', '-q', '-b', 'contrib');
+    const fork = join(dirname(src), 'fork.git');
+    await git(dirname(src), 'clone', '-q', '--bare', src, fork);
+    await git(src, 'checkout', '-q', '-b', 'fix/51');
     await commit(src, 'a.txt');
     await commit(src, 'b.txt');
-    await git(src, 'push', '-q', bare, 'contrib:refs/pull/51/head');
+    await git(src, 'push', '-q', bare, 'fix/51:refs/pull/51/head');
+    await git(src, 'push', '-q', fork, 'fix/51');
     const wt = defaultWorktreePath(clone, 'fix/51');
     await addWorktree(clone, { path: wt, branch: 'fix/51', base: 'origin/main', existingBranch: false, detach: true });
-    await ghForkCheckout(wt, 'git@github.com:contrib/widget.git', 51, 'fix/51');
-    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 2, notOnBase: 'origin/main' });
-    expect(await branchSafety(clone, 'fix/51', 'origin/main')).toEqual({ unpushed: 2, notOnBase: 'origin/main' });
+    return { clone, wt, fork };
+  }
+
+  it("a fork PR branch counts only the commits the fork's PR head lacks", async () => {
+    const { clone, wt, fork } = await forkPr();
+    await ghForkCheckout(wt, fork, 51, 'fix/51');
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 0 });
+    await commit(wt, 'mine.txt');
+    await commit(wt, 'mine2.txt');
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 2 });
+    expect(await branchSafety(clone, 'fix/51', 'origin/main')).toEqual({ unpushed: 2 });
   });
 
-  it('a fork PR checked out without maintainer edits (upstream refs/pull/<n>/head) is also worded as not on the base', async () => {
+  it("a fork that can't be reached falls back to counting against the base, and the result says so", async () => {
+    const { clone, wt } = await forkPr();
+    await ghForkCheckout(wt, join(dirname(clone), 'missing-fork.git'), 51, 'fix/51');
+    await commit(wt, 'mine.txt');
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 3, notOnBase: 'origin/main' });
+    expect(await branchSafety(clone, 'fix/51', 'origin/main')).toEqual({ unpushed: 3, notOnBase: 'origin/main' });
+  });
+
+  it('a fork PR checked out without maintainer edits (upstream refs/pull/<n>/head) is checked against that ref', async () => {
     const { src, bare, clone } = await setup();
     await git(src, 'checkout', '-q', '-b', 'contrib');
     await commit(src, 'a.txt');
@@ -71,6 +91,10 @@ describe('PR checkout in a detached worktree', () => {
     await git(clone, 'fetch', '-q', 'origin', 'refs/pull/52/head:patch-1');
     await git(clone, 'config', 'branch.patch-1.remote', 'origin');
     await git(clone, 'config', 'branch.patch-1.merge', 'refs/pull/52/head');
+    expect(await branchSafety(clone, 'patch-1', 'origin/main')).toEqual({ unpushed: 0 });
+    // The contributor force-pushed a commit we don't have: fall back to the base.
+    await git(src, 'commit', '-q', '--amend', '-m', 'rewritten');
+    await git(src, 'push', '-q', '-f', bare, 'contrib:refs/pull/52/head');
     expect(await branchSafety(clone, 'patch-1', 'origin/main')).toEqual({ unpushed: 1, notOnBase: 'origin/main' });
   });
 

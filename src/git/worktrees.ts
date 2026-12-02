@@ -147,8 +147,9 @@ export async function branchUpstreams(repo: string): Promise<Map<string, BranchU
 export interface UnpushedCount {
   unpushed: number;
   /**
-   * Set for a fork PR's branch as `gh pr checkout` sets it up (upstream is the fork's URL or `refs/pull/<n>/head`).
-   * No local ref tracks either, so `unpushed` then counts the commits not on this base, the contributor's included.
+   * Set for a fork PR's branch as `gh pr checkout` sets it up (upstream is the fork's URL or `refs/pull/<n>/head`)
+   * when the PR head on GitHub couldn't be read or isn't in the repo. No local ref tracks either, so `unpushed` then
+   * counts the commits not on this base: the contributor's, and any made here.
    */
   notOnBase?: string;
 }
@@ -167,7 +168,29 @@ async function compareTarget(cwd: string, branch: string, base: string): Promise
   const merge = await configValue(cwd, `branch.${branch}.merge`);
   const isUrl = remote !== null && /[:/]/.test(remote) && !(await runGit(cwd, ['remote'])).split('\n').includes(remote);
   const isPullRef = merge !== null && /^refs\/pull\/\d+\/head$/.test(merge);
-  return isUrl || isPullRef ? { against: base, notOnBase: base } : { against: base };
+  if (!isUrl && !isPullRef) return { against: base };
+  // Ask the fork (or the base repo's refs/pull) where the PR head is now. If we have that commit, count only what
+  // GitHub lacks, the commits made here. Otherwise the count stays against the base and the warning says so.
+  const head = remote && merge ? await remoteHead(cwd, remote, merge) : null;
+  if (head && (await refExists(cwd, `${head}^{commit}`))) return { against: head };
+  return { against: base, notOnBase: base };
+}
+
+/**
+ * The commit a remote ref points at, read with ls-remote (nothing in the repo is written), or null when the remote
+ * can't be reached in time. Never prompts: this runs before a modal dialog.
+ */
+async function remoteHead(cwd: string, remote: string, ref: string, timeoutMs = 5000): Promise<string | null> {
+  try {
+    const out = await runGit(cwd, ['ls-remote', '--', remote, ref], {
+      timeoutMs,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    const line = out.split('\n').map((l) => l.split('\t')).find(([, name]) => name === ref);
+    return line && /^[0-9a-f]{40,64}$/.test(line[0]) ? line[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
