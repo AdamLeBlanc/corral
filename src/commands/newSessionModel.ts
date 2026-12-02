@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import type { Gpu } from '../env/gpu';
-import { branchDirName, type RemoteRef } from '../git/worktrees';
+import type { RemoteRef } from '../git/worktrees';
+import type { PullRequest } from '../github/prs';
 import type { WorktreeState } from '../model/types';
 import { sanitizeSessionName } from '../tmux/client';
 import type { LaunchRequest } from '../services/sessionLauncher';
@@ -10,7 +11,13 @@ export type WorktreeChoice =
   | { type: 'newWithBase'; label: string; description?: string }
   | { type: 'branch'; label: string; description?: string; branch: string }
   | { type: 'existing'; label: string; description?: string; path: string; branch: string | null }
-  | { type: 'remote'; label: string; description: string; branch: string; remote: string };
+  | { type: 'remote'; label: string; description: string; branch: string; remote: string }
+  | { type: 'pr'; label: string; description: string; pr: PullRequest };
+
+/** The local branch a PR is checked out into. Never derived from the contributor's branch name. */
+export function prBranchName(n: number): string {
+  return `pr-${n}`;
+}
 
 export interface WorktreeLike {
   path: string;
@@ -41,21 +48,28 @@ export function remoteBranchChoices(remotes: RemoteRef[], localBranches: string[
 }
 
 /**
- * New, choose-base, then orphaned non-main, other non-main, main, local branches without a worktree,
- * and finally remote-only branches.
+ * New, choose-base, then orphaned non-main, other non-main, main, open PRs without a worktree, local branches
+ * without a worktree, and finally remote-only branches. A PR checked out already shows on its worktree row.
  */
 export function orderWorktreeChoices(
   worktrees: WorktreeLike[],
   branches: string[] = [],
   remotes: RemoteRef[] = [],
+  prs: PullRequest[] = [],
 ): WorktreeChoice[] {
-  const existing = (w: WorktreeLike): WorktreeChoice => ({
-    type: 'existing',
-    label: w.branch ?? basename(w.path),
-    description: w.state === 'orphaned' ? 'orphaned' : undefined,
-    path: w.path,
-    branch: w.branch,
-  });
+  const prByBranch = new Map(prs.map((p) => [prBranchName(p.number), p]));
+  const existing = (w: WorktreeLike): WorktreeChoice => {
+    const pr = w.branch ? prByBranch.get(w.branch) : undefined;
+    const parts = [...(w.state === 'orphaned' ? ['orphaned'] : []), ...(pr ? [`PR #${pr.number}`] : [])];
+    return {
+      type: 'existing',
+      label: w.branch ?? basename(w.path),
+      description: parts.length > 0 ? parts.join(' · ') : undefined,
+      path: w.path,
+      branch: w.branch,
+    };
+  };
+  const hasWorktree = (b: string): boolean => worktrees.some((w) => w.branch === b);
   const rest = worktrees.filter((w) => w.state !== 'main');
   return [
     { type: 'new', label: '$(add) New worktree…' },
@@ -63,8 +77,16 @@ export function orderWorktreeChoices(
     ...rest.filter((w) => w.state === 'orphaned').map(existing),
     ...rest.filter((w) => w.state !== 'orphaned').map(existing),
     ...worktrees.filter((w) => w.state === 'main').map(existing),
+    ...prs
+      .filter((p) => !hasWorktree(prBranchName(p.number)))
+      .map((p): WorktreeChoice => ({
+        type: 'pr',
+        label: `$(git-pull-request) #${p.number} ${p.title}`,
+        description: `${p.author} · ${p.isCrossRepository ? 'fork' : 'branch'}`,
+        pr: p,
+      })),
     ...branches
-      .filter((b) => !worktrees.some((w) => w.branch === b))
+      .filter((b) => !hasWorktree(b) && !prByBranch.has(b))
       .map((b): WorktreeChoice => ({ type: 'branch', label: `$(git-branch) ${b}`, description: 'existing branch', branch: b })),
     ...remoteBranchChoices(remotes, [...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))]),
   ];
@@ -105,8 +127,15 @@ export function parseGpuList(text: string): number[] | null {
   return parts.map(Number);
 }
 
-export function defaultSessionName(repo: string, branch: string): string {
-  return sanitizeSessionName(`${basename(repo)}-${branchDirName(branch)}`);
+/**
+ * The last segment of the branch (`feat/demo` → `demo`). The repo's default branch, `HEAD` and detached
+ * worktrees get the repo name in front, because a bare `main` would clash across repos.
+ */
+export function defaultSessionName(repo: string, branch: string, o: { defaultBranch: string; detached?: boolean }): string {
+  const last = (b: string): string => b.slice(b.lastIndexOf('/') + 1);
+  const name = last(branch);
+  const prefixed = o.detached || name === 'HEAD' || name === last(o.defaultBranch);
+  return sanitizeSessionName(prefixed ? `${basename(repo)}-${name}` : name);
 }
 
 /** Synchronous part of branch-name validation; git check-ref-format runs separately. */

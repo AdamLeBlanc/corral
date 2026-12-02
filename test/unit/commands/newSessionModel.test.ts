@@ -1,8 +1,10 @@
 import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, remoteBranchChoices, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, remoteBranchChoices,
+  validateNewBranchName,
 } from '../../../src/commands/newSessionModel';
+import type { PullRequest } from '../../../src/github/prs';
 
 describe('orderWorktreeChoices', () => {
   const wt = (path: string, branch: string | null, state: 'main' | 'active' | 'restorable' | 'orphaned') => ({
@@ -81,8 +83,48 @@ describe('parseGpuList', () => {
 });
 
 describe('defaultSessionName', () => {
-  it('joins repo basename and branch dir and sanitizes', () => {
-    expect(defaultSessionName('/home/a/my.repo', 'feat/demo')).toBe('my-repo-feat-demo');
+  it('uses the last segment of the branch', () => {
+    expect(defaultSessionName('/home/a/my.repo', 'feat/demo', { defaultBranch: 'origin/main' })).toBe('demo');
+    expect(defaultSessionName('/home/a/my.repo', 'pr-51', { defaultBranch: 'main' })).toBe('pr-51');
+    expect(defaultSessionName('/r/corral', 'release/v1.2', { defaultBranch: 'main' })).toBe('v1-2');
+  });
+  it('prefixes the repo for the default branch and detached worktrees', () => {
+    expect(defaultSessionName('/home/a/my.repo', 'main', { defaultBranch: 'origin/main' })).toBe('my-repo-main');
+    expect(defaultSessionName('/r/corral', 'feat-x-review-1', { defaultBranch: 'main', detached: true }))
+      .toBe('corral-feat-x-review-1');
+  });
+});
+
+describe('PR choices', () => {
+  const pr = (number: number, isCrossRepository = true): PullRequest => ({
+    number, title: 'fix: disable optional locks', author: 'Not-Ethan', headRefName: 'main', baseRefName: 'main',
+    isCrossRepository,
+  });
+  it('prBranchName', () => {
+    expect(prBranchName(51)).toBe('pr-51');
+  });
+  it('lists PRs after worktrees and before local branches', () => {
+    const out = orderWorktreeChoices(
+      [{ path: '/r', branch: 'main', state: 'main' }, { path: '/r.worktrees/a', branch: 'a', state: 'active' }],
+      ['main', 'a', 'loose'], [], [pr(51)],
+    );
+    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'existing', 'existing', 'pr', 'branch']);
+    expect(out[4]).toMatchObject({
+      label: '$(git-pull-request) #51 fix: disable optional locks', description: 'Not-Ethan · fork',
+    });
+    const same = orderWorktreeChoices([], [], [], [pr(52, false)]);
+    expect(same[2]).toMatchObject({ type: 'pr', description: 'Not-Ethan · branch' });
+  });
+  it('a PR with a worktree is not listed twice', () => {
+    const out = orderWorktreeChoices([{ path: '/r.worktrees/pr-51', branch: 'pr-51', state: 'active' }], ['pr-51'], [], [pr(51)]);
+    expect(out.some((i) => i.type === 'pr')).toBe(false);
+    expect(out[2]).toMatchObject({ type: 'existing', description: 'PR #51' });
+    const orphan = orderWorktreeChoices([{ path: '/r.worktrees/pr-51', branch: 'pr-51', state: 'orphaned' }], [], [], [pr(51)]);
+    expect(orphan[2]).toMatchObject({ description: 'orphaned · PR #51' });
+  });
+  it('a pr-N local branch is not listed beside its PR', () => {
+    const out = orderWorktreeChoices([], ['pr-51'], [], [pr(51)]);
+    expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr']);
   });
 });
 
