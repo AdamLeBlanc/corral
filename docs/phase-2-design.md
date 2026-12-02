@@ -213,3 +213,164 @@ Out of scope for the first version: test, benchmark or cost columns, and combini
 - How hand-off packages are generated beyond the floor, and their format.
 - Whether the hand-off package is copied into the worktree for the agent to read.
 - The findings file format for the review follow-up.
+
+## Group 2: Crossing trails (overlap nudge, combined worktrees)
+
+### Why saddle up
+
+Worktrees stop agents from overwriting each other's files, but parallel branches can still collide when they're merged. Corral is the one place that sees every worktree at once, so it can give a quiet early nudge: "these two agents are editing the same thing". The author's current practice is to have an agent resolve conflicts before merging; Corral supports that without resolving anything itself.
+
+Common practice this design leans on:
+- Conflicts are cheapest to avoid early, by redirecting an agent when it drifts into another's area.
+- Merge small and early, then bring the remaining branches up to date.
+- The agent that wrote a branch is best placed to resolve its conflicts.
+- A clean merge says nothing about whether the code works; tests on the combined result do.
+
+### Goals
+
+- A subtle, nearly free signal when two worktrees change the same file, including uncommitted work.
+- A real conflict check between branches, when the user asks for one.
+- A combined worktree that merges several branches, for testing together or as the last step before a PR.
+
+### Non-goals
+
+- Continuous background conflict checking (a follow-up, only if the nudge proves too shallow).
+- Corral resolving conflicts, merging into the original branches, pushing, or opening PRs.
+- Claiming that a file overlap is a conflict, or that a clean merge is a working one.
+- A custom merge engine.
+- Overlaps across repos, or with repos not open in the window.
+
+### Anti-goals
+
+- Constant noise: notifications for every shared file, warnings about lockfiles, or markers on pairs that overlap by design.
+- Background git work that slows the machine or fights the user's git commands for the index lock.
+- Any change to the user's worktrees, indexes or branch refs from a check.
+
+### Fences already built (constraints)
+
+- Change lists are computed today only for worktrees expanded in the Worktrees view (`src/views/worktreeData.ts`). Git data refreshes on a 10 s TTL (`src/services/refresher.ts`).
+- No background service: each window computes overlaps for the repos it has open.
+- `git merge-tree --write-tree` needs git 2.38 or later. Ubuntu 22.04 ships 2.34.
+
+### Who rides first (dependencies)
+
+- **#45** (`GIT_OPTIONAL_LOCKS=0`): background git commands must not take optional locks. Hard prerequisite.
+- **#53** (snapshot helper): Check Conflicts With… uses it for worktrees with uncommitted work.
+- **#52** (task record): exclusion rules read it, and combined worktrees record their sources in it.
+- **#56** (bake-off): attempts of one bake-off are never flagged against each other.
+- **#38** (first prompt): the combined worktree's agent prompt.
+- **#43** (Re-run Setup): used after resolving a conflicted combine.
+
+### Trails considered (approaches)
+
+- **A. Committed work only, checked continuously.** Misses most agent work, which is uncommitted until late.
+- **B. Continuous real-conflict checks on uncommitted work** (gate on file overlap, recheck when an agent pauses, cache per pair of snapshot trees), with a depth setting and cross-window notification markers. Designed in full, then **cut back**: it was much bigger than the quiet nudge the author wants, and most of its hard questions came from checking conflicts continuously and from combining uncommitted work.
+- **C. File-overlap nudge, plus on-demand conflict checks (chosen).** The nudge is nearly free. The deep check runs only when asked. Combined worktrees merge committed work only. B's pieces stay as follow-ups.
+
+### Design
+
+#### Settings
+
+```jsonc
+"corral.overlap.check": "files",   // "off" | "files"
+"corral.overlap.notify": false,    // notify when two worktrees first share a file
+"corral.overlap.ignore": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock"]
+```
+
+`ignore` takes globs matched against repo-relative paths. These are user settings, not `.corral.json` keys. `check` is an enum so a later `conflicts` level can be added without renaming.
+
+#### File overlap
+
+- **Which worktrees:** every linked worktree of each repo open in the window, with or without a live session (an orphaned worktree with unmerged work can still collide). Also the main worktree, because agents can run there. Its change list is measured against its upstream (uncommitted, untracked and unpushed), or uncommitted and untracked only when it has no upstream.
+- **Change lists:** the existing branch-mode change list, computed for every included worktree on the existing git refresh, not only for expanded ones.
+- **A pair's overlap** is the intersection of changed paths, minus `ignore` matches. Deleted files count. Renames are compared by current path, so a rename on one side and an edit on the other is missed; Check Conflicts With… catches it.
+- **Never flagged, and shown with nothing at all:**
+  - two sessions on the same worktree;
+  - attempts of the same bake-off (#56);
+  - a review worktree and its source (#53, through `from`);
+  - a combined worktree and its sources (through `sources`);
+  - a stacked pair, where one worktree's base is the other's branch.
+
+#### What you see
+
+```
+▾ feat-login        ● claude idle   +120 −30   ⇄ fix-session
+    ▸ Changes (7)
+    ▾ Overlaps
+        ▾ fix-session · auth.ts, session.ts
+            auth.ts      ← click: diff of auth.ts, feat-login vs fix-session
+            session.ts
+    ▸ Files
+```
+
+- **Row marker:** `⇄ <branch>`, or `⇄ 2 worktrees` for several. The tooltip names the files and says "same file doesn't mean a conflict".
+- **The Overlaps node** lists each other worktree with the shared files. A file opens the native diff editor between the two worktrees' current versions.
+- **Notifications** (`notify: true`) fire once per window when a pair first shares a file, or when its set of shared files grows, with a **Show** action. Two windows on the same repo may each notify; that's rare and accepted.
+
+#### Check Conflicts With…
+
+- **Where:** on a worktree row, at any `check` setting, even `off`.
+- **What it does:** pick one or more branches (other worktrees, local branches) or the worktree's base. It runs one real conflict check per pair:
+  - using a snapshot (#53) for worktrees with uncommitted work, with no ref kept;
+  - with `git merge-tree --write-tree --name-only` on git 2.38 or later;
+  - with the legacy `git merge-tree <merge-base> <a> <b>` mode on older git, with weaker rename handling.
+- **Results** appear in the Overlaps node, conflicting files marked, stamped with the check time and marked stale once either side changes. They aren't stored across reloads.
+- **On older git**, the results carry a one-line note, "upgrade git for more accurate checks", with **Help Me Upgrade**. That starts a session with the user's last-used provider in the main worktree, prompted to upgrade git on this machine. Corral keeps no per-distro instructions, and the agent's permission prompts keep the human approving each step.
+
+#### Combined worktree
+
+1. **Starting it:** "Combine Branches…" on a worktree row or from the command palette:
+   - pick branches in merge order (other worktrees or local branches);
+   - pick a target (default: the first pick's base);
+   - set a branch name (default `combine/<first>-and-<n>-more`, editable);
+   - pick a provider;
+   - add optional task text.
+2. **Committed work only:** each pick contributes its branch tip. If a pick has uncommitted changes, Combine says so ("uncommitted work in feat-login won't be included; ask its agent to commit first") and lets the user continue or cancel.
+3. **Building it:** Corral creates a normal worktree on the new branch from the target, and merges each pick in order with a merge commit naming the source branch.
+4. **On a conflict:** Corral stops at the conflicting merge and leaves the worktree in that conflicted state. Later picks aren't merged.
+5. **The agent always starts**, conflict or not. Its first prompt (#38) is the user's task text plus a context block:
+   - what was merged, in order, and at which commit;
+   - on a conflict, which pick conflicted, the conflicting files, and the picks not yet merged;
+   - the task title and prompt of each merged branch (#52), when known.
+
+   The user decides what the agent does: fix the conflicts, write prompts for the original agents, or anything else.
+6. **Setup** runs after the merges when all were clean. On a conflict it's skipped, the prompt says so, and Re-run Setup (#43) runs it after the conflict is resolved.
+7. **Records:** a task with `kind: "combine"` and a `sources` list (branch, commit), extending #52's schema through its `version` field.
+8. **A normal worktree from then on:** the normal cleanup dialog with Keep as the default. The user may push it and open a PR, or throw it away. Both uses are first-class.
+
+### Follow-ups (one line each; designed only if needed)
+
+- **Continuous conflict checks** (`check: "conflicts"`): recheck overlapping pairs when an agent pauses, cached per pair of snapshot trees. This needs cross-window notification rules.
+- **Uncommitted work in a combine:** decide how to include it without putting snapshot commits in a branch that may become a PR.
+- **Resolve with Agent:** on a conflict, send the branch's own idle agent a prompt to update and resolve, only on click.
+
+### Rough terrain (edge cases)
+
+- **Different bases:** each worktree's change list uses its own merge-base. Check Conflicts With… lets git find the merge base (or `git merge-base` in legacy mode).
+- **A worktree folder disappears** or git fails: its pairs are dropped from the display, never shown as overlaps. The error goes to the `Corral` output channel once.
+- **Large repos:** the added cost is the change list for unexpanded worktrees on each git refresh. Snapshots happen only on demand.
+- **A merge in progress in a source worktree:** Check Conflicts With… reports it and skips that worktree.
+- **A combined worktree that picks another combined branch:** allowed, it's just a branch.
+
+### Testing
+
+- **Unit:**
+  - pair overlap with ignore globs;
+  - every exclusion rule;
+  - the notify-once and notify-on-growth rules;
+  - legacy merge-tree output parsing from captured fixtures.
+- **Integration (real git):**
+  - Check Conflicts With… detects a known conflict and passes a known clean pair, in both merge-tree modes, without touching the index or working tree;
+  - the combined worktree with clean merges, and with a conflict at the second pick (the worktree is left conflicted, setup is skipped, and the prompt names the right files).
+- **Manual:** two agents editing one file; a combine-then-PR run.
+
+### Left to the wrangler
+
+- Marker icons and wording.
+- Where Check Conflicts With… shows progress.
+- The legacy parser's details, within its documented limits.
+
+### To verify
+
+- [ ] Legacy `git merge-tree` output is stable enough to parse on git 2.34.
+- [ ] `--name-only` output and exit codes of `merge-tree --write-tree` across 2.38+ versions.
