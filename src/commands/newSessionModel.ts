@@ -24,6 +24,9 @@ export function prLocalBranch(pr: PullRequest, defaultBranch: string): string {
   return pr.isCrossRepository && pr.headRefName === short ? `${pr.headOwner}/${pr.headRefName}` : pr.headRefName;
 }
 
+/** Marks every picker row that comes from a PR. In the label, so typing "PR" filters to them. */
+const PR_TAG = ' (PR)';
+
 export interface WorktreeLike {
   path: string;
   branch: string | null;
@@ -71,7 +74,7 @@ export function orderWorktreeChoices(
     const parts = [...(w.state === 'orphaned' ? ['orphaned'] : []), ...(pr ? [`PR #${pr.number}`] : [])];
     return {
       type: 'existing',
-      label: w.branch ?? basename(w.path),
+      label: `${w.branch ?? basename(w.path)}${pr ? PR_TAG : ''}`,
       description: parts.length > 0 ? parts.join(' · ') : undefined,
       path: w.path,
       branch: w.branch,
@@ -89,7 +92,7 @@ export function orderWorktreeChoices(
       .filter((p) => !hasWorktree(prLocalBranch(p, defaultBranch)))
       .map((p): WorktreeChoice => ({
         type: 'pr',
-        label: `$(git-pull-request) #${p.number} ${p.title}`,
+        label: `$(git-pull-request) #${p.number} ${p.title}${PR_TAG}`,
         description: `${p.author} · ${p.isCrossRepository ? 'fork' : 'branch'}`,
         pr: p,
       })),
@@ -99,7 +102,7 @@ export function orderWorktreeChoices(
       .map((b): WorktreeChoice => {
         const pr = prByBranch.get(b);
         return {
-          type: 'branch', label: `$(git-branch) ${b}`, branch: b,
+          type: 'branch', label: `$(git-branch) ${b}${pr ? PR_TAG : ''}`, branch: b,
           description: pr ? `existing branch · PR #${pr.number}` : 'existing branch',
         };
       }),

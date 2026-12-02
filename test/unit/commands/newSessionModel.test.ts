@@ -113,7 +113,7 @@ describe('PR choices', () => {
     );
     expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'existing', 'existing', 'pr', 'branch']);
     expect(out[4]).toMatchObject({
-      label: '$(git-pull-request) #51 fix: disable optional locks', description: 'Not-Ethan · fork',
+      label: '$(git-pull-request) #51 fix: disable optional locks (PR)', description: 'Not-Ethan · fork',
     });
     const same = orderWorktreeChoices([], [], [], [pr(52, false)]);
     expect(same[2]).toMatchObject({ type: 'pr', description: 'Not-Ethan · branch' });
@@ -121,14 +121,16 @@ describe('PR choices', () => {
   it('a PR with a worktree is not listed twice', () => {
     const out = orderWorktreeChoices([{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'active' }], ['fix/51'], [], [pr(51)]);
     expect(out.some((i) => i.type === 'pr')).toBe(false);
-    expect(out[2]).toMatchObject({ type: 'existing', description: 'PR #51' });
+    expect(out[2]).toMatchObject({ type: 'existing', label: 'fix/51 (PR)', description: 'PR #51' });
     const orphan = orderWorktreeChoices([{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'orphaned' }], [], [], [pr(51)]);
     expect(orphan[2]).toMatchObject({ description: 'orphaned · PR #51' });
   });
   it("a PR's local branch without a worktree stays listed beside its PR", () => {
     const out = orderWorktreeChoices([], ['fix/51'], [], [pr(51)]);
     expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr', 'branch']);
-    expect(out[3]).toMatchObject({ branch: 'fix/51', description: 'existing branch · PR #51' });
+    expect(out[3]).toMatchObject({ branch: 'fix/51', label: '$(git-branch) fix/51 (PR)', description: 'existing branch · PR #51' });
+    const plain = orderWorktreeChoices([{ path: '/r.worktrees/a', branch: 'a', state: 'active' }], ['loose'], [], [pr(51)]);
+    expect(plain.filter((i) => i.label.includes('(PR)')).map((i) => i.type)).toEqual(['pr']);
   });
   it("a same-repo PR's branch is not listed again as a remote branch; a fork's same-named branch is", () => {
     const remotes = [{ remote: 'origin', branch: 'feat/login' }, { remote: 'origin', branch: 'other' }];
