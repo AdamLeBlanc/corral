@@ -70,7 +70,7 @@ export async function deleteBranch(repo: string, branch: string): Promise<void> 
   await runGit(repo, ['branch', '-D', branch]);
 }
 
-async function refExists(repo: string, ref: string): Promise<boolean> {
+export async function refExists(repo: string, ref: string): Promise<boolean> {
   try {
     await runGit(repo, ['rev-parse', '--verify', '--quiet', ref]);
     return true;
@@ -165,4 +165,30 @@ export async function listRemoteBranches(repo: string): Promise<RemoteRef[]> {
   // for-each-ref sorts by refname ('-' before '/'), so restore `git remote` order (stable sort).
   result.sort((a, b) => remotes.indexOf(a.remote) - remotes.indexOf(b.remote));
   return result;
+}
+
+/**
+ * Fetches a GitHub PR's head (`refs/pull/<n>/head`) from source (a remote name or URL) into a local branch,
+ * then points the branch's upstream at the PR so `git pull` brings in new commits. The fetch is never forced:
+ * git refuses, and this throws, if it would drop local commits on the branch.
+ *
+ * The upstream is stored as the remote's URL, not its name: `git pull` from a named remote only fetches that
+ * remote's configured refspecs (which don't include refs/pull/*), while from a URL it fetches the merge ref.
+ */
+export async function fetchPullRequest(repo: string, o: { source: string; number: number; branch: string }): Promise<void> {
+  const prRef = `refs/pull/${o.number}/head`;
+  await runGit(repo, ['fetch', o.source, `${prRef}:refs/heads/${o.branch}`], {
+    timeoutMs: 60000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+  const names = (await runGit(repo, ['remote'])).split('\n').filter(Boolean);
+  const url = names.includes(o.source) ? (await runGit(repo, ['remote', 'get-url', o.source])).trim() : o.source;
+  await runGit(repo, ['config', `branch.${o.branch}.remote`, url]);
+  await runGit(repo, ['config', `branch.${o.branch}.merge`, prRef]);
+}
+
+/** Every remote with its fetch URL, in `git remote` order. */
+export async function listRemoteUrls(repo: string): Promise<Array<{ name: string; url: string }>> {
+  const names = (await runGit(repo, ['remote'])).split('\n').filter(Boolean);
+  return Promise.all(names.map(async (name) => ({ name, url: (await runGit(repo, ['remote', 'get-url', name])).trim() })));
 }
