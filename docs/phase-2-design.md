@@ -1,13 +1,39 @@
 # 🗺️ Phase 2: the trail ahead
 
 Date: 2026-12-02
-Status: approved for backlog issues (not an implementation plan)
+Status: approved; every feature is filed as an issue (not an implementation plan)
 
 Where the herd heads next: the features planned after the current backlog, how they fit together, and why. Each feature is tracked as a GitHub issue in the `Phase 2` milestone. Commands, settings, paths and JSON are literal.
 
-Phase 2 features are designed in groups, and each group is added here once it's approved. Group 1 (agents working together) was designed first because it introduces the **task record**, which later features (history, overlap warnings) build on.
+Phase 2 is designed in four groups. Group 1 comes first because it introduces two shared pieces the others build on: the **task record** (#52) and the **snapshot helper** (#53).
+
+## The trail map (plan at a glance)
+
+| Group | Feature | Issue | Priority | Roadmap wave |
+|---|---|---|---|---|
+| 1. Riding together | Task record (shared) | #52 | high | 6 · Phase 2: riding together |
+| | Second opinion, with the snapshot helper | #53 | high | 6 |
+| | Review findings as diff comments | #54 | medium | 6 |
+| | Hand off | #55 | high | 6 |
+| | Bake-off | #56 | low | 6 |
+| 2. Crossing trails | Overlap nudge and Check Conflicts With… | #58 | high | 7 · Phase 2: crossing trails |
+| | Combined worktree | #59 | low | 7 |
+| 3. Talking across the fire | Show Last Reply | #61 | high | 8 · Phase 2: talking across the fire |
+| | Context basket | #62 | high | 5 · Talk back, ahead of #39 and #41 |
+| 4. Keeping the tally | Checkpoints | #63 | high | 9 · Phase 2: keeping the tally |
+| | History | #64 | low | 9 |
+
+The waves live on the Corral roadmap project, after the current backlog (waves 0–5). Existing issues that change shape: #39 (diff comments) and #41 (screenshot) now add to the context basket instead of sending on their own.
+
+What depends on what:
+- #52 → #53, #55, #56, #59, #64.
+- #53 → #54, #58 (Check Conflicts With…), #63.
+- #38 (first prompt and paste helper) → #53, #55, #56, #59, #62.
+- #62 → #39, #41.
 
 ## Group 1: Riding together (second opinion, hand off, bake-off)
+
+Tracked in #52 (task record), #53 (second opinion and snapshot helper), #54 (review findings), #55 (hand off) and #56 (bake-off).
 
 ### Why saddle up
 
@@ -57,7 +83,7 @@ Phase 2 is planned to start after the current backlog, so these are treated as *
 - **#33 / #34** (richer hooks): record each session's `transcript_path` and session id. Hand off needs them for the transcript part of the package.
 - **#35** (finish summary): its last-message text is part of the hand-off package when available.
 - **#36** (diff size on rows): the bake-off rows reuse it. Without it, rows show the changed-file count only.
-- **#39** (diff comments): the review follow-up uses its comments and "Send Comments to Session".
+- **#39** and **#62** (diff comments, sent through the context basket): the review findings follow-up (#54) uses them.
 
 ### Trails considered (approaches)
 
@@ -70,12 +96,12 @@ Phase 2 is planned to start after the current backlog, so these are treated as *
 #### Where the reviewer looks
 
 - **A. The same worktree, live.** No setup, and it sees uncommitted work. But the code can change under the reviewer, and a reviewer that "fixes" something edits the real branch.
-- **B. A frozen snapshot in a throwaway worktree (chosen).** Stable, and reviewer edits are harmless. It costs a worktree and a setup run. The snapshot code is reused by checkpoints and try-merge later.
+- **B. A frozen snapshot in a throwaway worktree (chosen).** Stable, and reviewer edits are harmless. It costs a worktree and a setup run. The snapshot code is reused by Check Conflicts With… (#58) and checkpoints (#63).
 
 #### How review findings come back
 
 - **A. Through the reviewer's terminal (chosen for the first version).** Useful as soon as #38 lands.
-- **B. A findings file shown as diff comments (follow-up).** Depends on #39, and on agents writing a fixed format reliably.
+- **B. A findings file shown as diff comments (#54).** Depends on #39, and on agents writing a fixed format reliably.
 
 ### Design
 
@@ -87,16 +113,16 @@ Phase 2 is planned to start after the current backlog, so these are treated as *
   <corralId>.json    # one per session in the task
 ```
 
-`task.json`: `version`, `id`, `title`, `prompt` (the task text, may be empty), `repo`, `baseRef` (as chosen, e.g. `main`), `baseCommit` (the resolved SHA at creation), `kind` (`single` or `bakeoff`), `createdAt`.
+`task.json`: `version`, `id`, `title`, `prompt` (the task text, may be empty), `repo`, `baseRef` (as chosen, e.g. `main`), `baseCommit` (the resolved SHA at creation), `kind` (`single`, `bakeoff`, or `combine` from #59, which adds a `sources` list), `createdAt`.
 
-`<corralId>.json`: `version`, `corralId`, `taskId`, `role` (`implement`, `review`, `handoff`, `attempt`), `from` (the source `corralId`, for review and hand-off), `snapshotRef` (review only), `provider`, `branch`, `worktree`, `createdAt`, `closedAt` (set when the session is killed through Corral), and `outcome` (reserved for history and the bake-off: `kept`, `discarded`).
+`<corralId>.json`: `version`, `corralId`, `taskId`, `role` (`implement`, `review`, `handoff`, `attempt`), `from` (the source `corralId`, for review and hand-off), `snapshotRef` (review only), `provider`, `branch`, `worktree`, `createdAt`, `closedAt` (set when the session is killed through Corral), and `outcome` (`kept` or `discarded`, written by the bake-off).
 
 - **Writers:** the window that launches a session writes its session file, and the task file if it's new. The window that kills the session through Corral writes `closedAt`. Two windows never write the same file under normal use.
 - **Links:** the registry entry gains `taskId`, and the session gains a `@corral_task` tmux tag. Restore re-applies the tag.
 - **Created by:** New Agent Session (#38) creates a task when it creates a new worktree, or when the user types a task description. Its title is the description's first line, or the branch name when the description is empty.
-- **Joining an existing task (my call):** "New session here" on an existing worktree with no description typed joins the task of that worktree's most recent session (found through its session files), with role `implement`. Typing a description starts a new task. This keeps one piece of work as one task across a kill and relaunch, with no extra prompt step.
+- **Joining an existing task:** "New session here" on an existing worktree with no description typed joins the task of that worktree's most recent session (found through its session files), with role `implement`. Typing a description starts a new task. This keeps one piece of work as one task across a kill and relaunch, with no extra prompt step.
 - **Sessions from before this feature,** with no `taskId`, get a task created on demand when one of these features needs it. Its title is the branch name, and it has no prompt.
-- **Retention:** tasks are kept until deleted. History (idea 11) will own the retention rules and a delete action. Until then, a task folder with no live session and no registry entry is kept on disk but not shown anywhere.
+- **Retention:** tasks are kept until deleted. History (#64) owns the retention rules and the delete action; until it ships, a task folder with no live session and no registry entry is kept on disk but not shown anywhere.
 - **Reading:** a missing or unreadable task file degrades to "no task", never to an error dialog. Unknown `version` values are ignored for writing and read as far as they parse.
 
 #### Snapshot (shared helper)
@@ -106,11 +132,11 @@ Captures a worktree's current state, uncommitted and untracked-but-not-ignored f
 - **Ref name:** `refs/corral/snapshots/<id>`.
 - **Mechanism:** the builder chooses. The likely route is a temporary index file (`GIT_INDEX_FILE`), `git add -A`, `write-tree` and `commit-tree` with `HEAD` as the parent, then `update-ref`. Any route must leave the user's index and working tree untouched, which a test asserts.
 - **Not pushed by default:** a normal `git push` doesn't push `refs/corral/*`. The docs mention that `git push --mirror` would push it.
-- **Ref removal:** a snapshot ref is deleted when the worktree created from it is removed through Corral. Later features (checkpoints) may keep refs for longer; this design doesn't decide that.
+- **Ref removal:** a snapshot ref is deleted when the worktree created from it is removed through Corral. Checkpoints (#63) keep their own refs, under `refs/corral/checkpoints/`, with their own retention.
 
 #### Second opinion (first version)
 
-1. **Starting it:** "Get Second Opinion" on a managed session row or a worktree row asks for a provider, then for an optional review focus (free text, e.g. "security" or "check the migration"). The focus box is where review profiles would later plug in.
+1. **Starting it:** "Get Second Opinion" on a managed session row or a worktree row asks for a provider, then for an optional review focus (free text, e.g. "security" or "check the migration").
 2. **Snapshot and worktree:** Corral snapshots the source worktree. It creates a throwaway worktree at the snapshot with a detached HEAD (`git worktree add --detach`), under the normal worktree root, named after the source branch with a `-review-N` suffix.
 3. **Setup:** worktree setup (`copy`, `link`, `setup`) runs as for any new worktree, so the reviewer can run tests.
 4. **Records:** Corral creates a `review` session file in the source session's task, with `from` and `snapshotRef`.
@@ -126,7 +152,7 @@ Captures a worktree's current state, uncommitted and untracked-but-not-ignored f
 
 Findings are read in the reviewer's terminal. Nothing is sent to the implementer automatically.
 
-**Follow-up (separate issue, depends on #39):** the prompt also asks the reviewer to write findings to a file in a fixed format (file, line, severity, text). Corral shows them as comments on the source worktree's diff. The human deletes what they disagree with and sends the rest with "Send Comments to Session".
+**Findings as diff comments (#54, depends on #39 and #62):** the prompt also asks the reviewer to write findings to a file in a fixed format (file, line, severity, text). Corral shows them as comments on the source worktree's diff, which makes them basket items. The human deletes what they disagree with and sends the rest with Send to….
 
 #### Hand off
 
@@ -167,8 +193,8 @@ Findings are read in the reviewer's terminal. Nothing is sent to the implementer
    The builder decides whether the node lives in the Sessions view, the Worktrees view, or both.
 6. **Comparing:** "Compare With…" on an attempt picks another attempt and lists the files that differ between the two worktrees. Each file opens in the native diff editor.
 7. **Keeping one:** "Keep This One" sets that attempt's `outcome: kept`. For each other attempt, Corral offers the existing removal dialog with its warnings, and sets `outcome: discarded` on removal. Nothing is removed without that dialog.
-8. **What the node shows (my call):** live attempts only, built from the existing refresh data (sessions and registry entries carrying the task id). The tree doesn't scan task folders. When fewer than two attempts are left, the node goes away, and the remaining attempt shows as an ordinary row with "kept from bake-off: <title>" in its tooltip. Discarded attempts stay recorded on disk, so the anti-goal holds. Showing them is history's job (idea 11).
-9. **Overlaps:** future overlap warnings (group 2) ignore overlaps between attempts of the same bake-off. The task record makes that possible.
+8. **What the node shows:** live attempts only, built from the existing refresh data (sessions and registry entries carrying the task id). The tree doesn't scan task folders. When fewer than two attempts are left, the node goes away, and the remaining attempt shows as an ordinary row with "kept from bake-off: <title>" in its tooltip. Discarded attempts stay recorded on disk, so the anti-goal holds. History (#64) shows the task afterwards.
+9. **Overlaps:** the overlap nudge (#58) ignores overlaps between attempts of the same bake-off. The task record makes that possible.
 
 Out of scope for the first version: test, benchmark or cost columns, and combining parts of attempts.
 
@@ -212,9 +238,11 @@ Out of scope for the first version: test, benchmark or cost columns, and combini
 
 - How hand-off packages are generated beyond the floor, and their format.
 - Whether the hand-off package is copied into the worktree for the agent to read.
-- The findings file format for the review follow-up.
+- The findings file format for #54.
 
 ## Group 2: Crossing trails (overlap nudge, combined worktrees)
+
+Tracked in #58 (overlap nudge and Check Conflicts With…) and #59 (combined worktree).
 
 ### Why saddle up
 
@@ -264,7 +292,7 @@ Common practice this design leans on:
 ### Trails considered (approaches)
 
 - **A. Committed work only, checked continuously.** Misses most agent work, which is uncommitted until late.
-- **B. Continuous real-conflict checks on uncommitted work** (gate on file overlap, recheck when an agent pauses, cache per pair of snapshot trees), with a depth setting and cross-window notification markers. Designed in full, then **cut back**: it was much bigger than the quiet nudge the author wants, and most of its hard questions came from checking conflicts continuously and from combining uncommitted work.
+- **B. Continuous real-conflict checks on uncommitted work.** Too big for the quiet nudge wanted: most of its hard questions come from checking continuously and from combining uncommitted work.
 - **C. File-overlap nudge, plus on-demand conflict checks (chosen).** The nudge is nearly free. The deep check runs only when asked. Combined worktrees merge committed work only. B's pieces stay as follow-ups.
 
 ### Design
@@ -377,6 +405,8 @@ Common practice this design leans on:
 
 ## Group 3: Talking across the fire (last reply, context basket)
 
+Tracked in #61 (Show Last Reply) and #62 (context basket), with #39 and #41 built on the basket.
+
 ### Why saddle up
 
 Two small things make talking to agents nicer:
@@ -417,7 +447,7 @@ There's no felt pain behind either yet. The team found both useful in principle,
 
 - **#33 / #34** (richer hooks): soft. They record `transcript_path` and session ids. Show Last Reply works without them (see Design), but they make it exact.
 - **#38** (first prompt): builds the bracketed-paste helper. The basket reuses it. Hard prerequisite.
-- **#39** (diff comments) and **#41** (screenshot): not shipped yet. They're built on the basket rather than refactored onto it, so the basket ships first or together with them (my call).
+- **#39** (diff comments) and **#41** (screenshot): not shipped yet. They're built on the basket rather than refactored onto it, so the basket ships first or together with them.
 - **#55** (hand off): shares the transcript reader.
 
 ### Trails considered (approaches)
@@ -462,8 +492,8 @@ Writing a prompt while the agent works is folded into the basket: build it durin
 - **Items you can add:**
   - **Selection** (editor context menu, **Add to Basket**): file, line range and text.
   - **File** (Explorer and Changes context menu): the path.
-  - **Diff comment** (#39): file, line, old or new side, and the comment. The basket is where comments are stored (my call): writing a comment in Corral's diff adds the item, and the comment thread is just its view. Deleting either one deletes both, and sending clears both. #39's Send Comments to Session becomes "add this worktree's comments and open Send to…", and an unsent comment survives a refresh while its line is still in the diff, as #39 says.
-  - **Screenshot** (#41's Attach Latest Screenshot): the source image. The copy happens at send time, into the target's readable location (wherever #41 settles its open question), because the target isn't known when the item is added (my call). It goes in the prompt as that path, a third case next to references and quoted text.
+  - **Diff comment** (#39): file, line, old or new side, and the comment. The basket is where comments are stored: writing a comment in Corral's diff adds the item, and the comment thread is just its view. Deleting either one deletes both, and sending clears both. #39's Send Comments to Session becomes "add this worktree's comments and open Send to…", and an unsent comment survives a refresh while its line is still in the diff, as #39 says.
+  - **Screenshot** (#41's Attach Latest Screenshot): the source image. The copy happens at send time, into the target's readable location (wherever #41 settles its open question), because the target isn't known when the item is added. It goes in the prompt as that path, a third case next to references and quoted text.
   - **Reply** (whole or selection, from Show Last Reply): text, with its source session.
   - **Note** (**Add Note…**): free text.
 - **Managing items:** each item has Remove; the node has Clear. Clicking an item opens its source.
@@ -473,7 +503,7 @@ Writing a prompt while the agent works is folded into the basket: build it durin
   - **Items from other worktrees, or replies,** go in as quoted text with their source named (`From fix-session (codex):`), because the target can't see them.
   - **Layout:** notes first, then code items grouped by file and ordered by line, then everything else in the order added.
   - **How it's typed:** one bracketed paste into the agent's pane (`tmux load-buffer` + `paste-buffer -p`), with #38's helper. Enter is never pressed, so the user can edit before sending.
-  - **If a provider mangles or submits a paste** (to verify): that provider falls back to writing the prompt to a file in the state dir and pasting one line, "Read <file> for context", without Enter (my call). This is a per-provider switch, shared with #38's paste.
+  - **If a provider mangles or submits a paste** (to verify): that provider falls back to writing the prompt to a file in the state dir and pasting one line, "Read <file> for context", without Enter. This is a per-provider switch, shared with #38's paste.
   - Sent items are cleared. If the paste fails, nothing is cleared.
   - A prompt over a size limit asks before pasting.
 - **#39 and #41** keep their own entry points (comments in the diff, the screenshot command) but add to the basket instead of sending on their own. **Send Selection to Session** becomes Add to Basket followed by Send to…; a one-step shortcut is the builder's call.
@@ -486,7 +516,7 @@ Writing a prompt while the agent works is folded into the basket: build it durin
 
 ### Rough terrain (edge cases)
 
-- **The target is mid-turn:** Send to… warns that the agent is working, with Send Anyway and Cancel. Nothing is queued, so nothing is sent on a schedule (my call). If the drafts check shows the CLIs hold input safely, the warning goes away. If it shows they drop or misroute it, Send Anyway goes away too.
+- **The target is mid-turn:** Send to… warns that the agent is working, with Send Anyway and Cancel. Nothing is queued, so nothing is sent on a schedule. If the drafts check shows the CLIs hold input safely, the warning goes away. If it shows they drop or misroute it, Send Anyway goes away too.
 - **The target is on a permission prompt:** a paste could answer the prompt. Send to… refuses while a session needs attention, and says why.
 - **A long paste:** Claude collapses it into "[Pasted text]". That's fine, because the text is still sent (to verify).
 - **A Claude session after `/clear`:** the session id changes, so the derived path points at the old conversation. #33's recorded path fixes this. Until then, the reply may be stale, and the tab shows the transcript's time.
@@ -513,6 +543,8 @@ Writing a prompt while the agent works is folded into the basket: build it durin
 - [ ] Bracketed paste into Claude and Codex arrives as one prompt, without sending.
 
 ## Group 4: Keeping the tally (checkpoints, history)
+
+Tracked in #63 (checkpoints) and #64 (history).
 
 ### Why saddle up
 
@@ -598,13 +630,13 @@ User settings, not `.corral.json` keys (a per-repo exclude override is a follow-
 
 #### Storage
 
-- **Refs only (my call):** `refs/corral/checkpoints/<worktree-key>/<timestamp>`, each a #53 snapshot commit with `HEAD` as its parent. `<worktree-key>` identifies the worktree (for example its directory name plus a short hash of its path); the exact form is the builder's.
+- **Refs only:** `refs/corral/checkpoints/<worktree-key>/<timestamp>`, each a #53 snapshot commit with `HEAD` as its parent. `<worktree-key>` identifies the worktree (for example its directory name plus a short hash of its path); the exact form is the builder's.
 - **The commit message carries** the label (empty for automatic ones), whether it's named, the time, the source session, and the skipped list. No Corral state file is needed, so checkpoints survive a lost state dir.
 - **Never pushed** by a normal push (`refs/corral/*`). The docs say `git push --mirror` would push them, and that an untracked, non-ignored secret not on the exclude list ends up in local `.git` objects until pruned and garbage-collected.
 
 #### Taking checkpoints
 
-- **Automatic (my call on the moments):** a window snapshots a session's worktree:
+- **Automatic:** a window snapshots a session's worktree:
   - **after a turn:** status goes from working to idle, or from working to exited (an agent that quits or crashes may just have done damage). Needs-attention is mid-turn and doesn't count;
   - **at launch:** when Corral starts a session, so the first turn has a "before";
   - **before a turn,** where it can be seen: when a hook reports working on prompt submit (Claude today, Codex with #34), and just before Corral pastes a prompt itself (#38 first prompt, #62 basket). This also saves edits the human made between turns. Providers that only reach working through output get no "before" checkpoint; the previous "after" stands in;
@@ -612,7 +644,7 @@ User settings, not `.corral.json` keys (a per-repo exclude override is a follow-
 
   The tree check below makes extra moments nearly free: most of them write nothing. Labels say which moment: `after turn`, `before turn`, `at launch`. Turned off with `keep: 0`.
 - **Named:** **Save Checkpoint…** on a worktree or session row, asking for a label. Works with no session at all.
-- **Skipped when nothing changed (my call):** if the snapshot's tree matches the latest checkpoint's tree, no ref is written. That also stops two windows on one repo from making duplicates, since both compute the same tree. A rare race that writes two identical refs is harmless.
+- **Skipped when nothing changed:** if the snapshot's tree matches the latest checkpoint's tree, no ref is written. That also stops two windows on one repo from making duplicates, since both compute the same tree. A rare race that writes two identical refs is harmless.
 - **Pruning:** after writing an automatic checkpoint, the oldest automatic ones beyond `keep` are deleted. Named ones are never pruned.
 
 #### What you see
@@ -653,7 +685,7 @@ Removing a worktree through Corral deletes its checkpoint refs; the cleanup dial
 ```
 
 - **The list:** a collapsed **History** node at the bottom of the Sessions view: tasks (#52) of the repos open in the window that have no live session. Newest first.
-- **Each row is derived from the task's session files (my call),** with no new fields:
+- **Each row is derived from the task's session files,** with no new fields:
   - **title** and **providers** (all sessions');
   - **branch:** a bake-off's kept attempt; otherwise the most recent `implement` or `handoff` session's branch. Review sessions are detached and never count;
   - **closed:** the latest `closedAt`, or the latest session `createdAt` when none was closed through Corral;
