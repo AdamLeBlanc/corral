@@ -14,9 +14,14 @@ export type WorktreeChoice =
   | { type: 'remote'; label: string; description: string; branch: string; remote: string }
   | { type: 'pr'; label: string; description: string; pr: PullRequest };
 
-/** The local branch a PR is checked out into. Never derived from the contributor's branch name. */
-export function prBranchName(n: number): string {
-  return `pr-${n}`;
+/**
+ * The local branch `gh pr checkout` uses for a PR: the head branch's name, or `<owner>/<name>` for a fork PR whose
+ * head branch has the same name as the default branch (gh avoids shadowing it). Used for the worktree directory
+ * and to match a PR to an existing worktree; the session itself uses the branch gh actually checked out.
+ */
+export function prLocalBranch(pr: PullRequest, defaultBranch: string): string {
+  const short = defaultBranch.slice(defaultBranch.indexOf('/') + 1); // origin/release/2 → release/2
+  return pr.isCrossRepository && pr.headRefName === short ? `${pr.headOwner}/${pr.headRefName}` : pr.headRefName;
 }
 
 export interface WorktreeLike {
@@ -49,15 +54,18 @@ export function remoteBranchChoices(remotes: RemoteRef[], localBranches: string[
 
 /**
  * New, choose-base, then orphaned non-main, other non-main, main, open PRs without a worktree, local branches
- * without a worktree, and finally remote-only branches. A PR checked out already shows on its worktree row.
+ * without a worktree, and finally remote-only branches. A PR checked out already shows on its worktree row, and a
+ * same-repo PR's branch is not listed again as a remote branch: the PR row checks out that same branch.
  */
 export function orderWorktreeChoices(
   worktrees: WorktreeLike[],
   branches: string[] = [],
   remotes: RemoteRef[] = [],
   prs: PullRequest[] = [],
+  defaultBranch = 'main',
 ): WorktreeChoice[] {
-  const prByBranch = new Map(prs.map((p) => [prBranchName(p.number), p]));
+  const prByBranch = new Map(prs.map((p) => [prLocalBranch(p, defaultBranch), p]));
+  const sameRepoHeads = new Set(prs.filter((p) => !p.isCrossRepository).map((p) => p.headRefName));
   const existing = (w: WorktreeLike): WorktreeChoice => {
     const pr = w.branch ? prByBranch.get(w.branch) : undefined;
     const parts = [...(w.state === 'orphaned' ? ['orphaned'] : []), ...(pr ? [`PR #${pr.number}`] : [])];
@@ -78,14 +86,14 @@ export function orderWorktreeChoices(
     ...rest.filter((w) => w.state !== 'orphaned').map(existing),
     ...worktrees.filter((w) => w.state === 'main').map(existing),
     ...prs
-      .filter((p) => !hasWorktree(prBranchName(p.number)))
+      .filter((p) => !hasWorktree(prLocalBranch(p, defaultBranch)))
       .map((p): WorktreeChoice => ({
         type: 'pr',
         label: `$(git-pull-request) #${p.number} ${p.title}`,
         description: `${p.author} · ${p.isCrossRepository ? 'fork' : 'branch'}`,
         pr: p,
       })),
-    // A pr-N branch stays listed beside its PR: it's the way back to a branch with local commits.
+    // A PR's local branch stays listed beside its PR, so it can still be opened as it is.
     ...branches
       .filter((b) => !hasWorktree(b))
       .map((b): WorktreeChoice => {
@@ -95,7 +103,10 @@ export function orderWorktreeChoices(
           description: pr ? `existing branch · PR #${pr.number}` : 'existing branch',
         };
       }),
-    ...remoteBranchChoices(remotes, [...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))]),
+    ...remoteBranchChoices(
+      remotes.filter((r) => !sameRepoHeads.has(r.branch)),
+      [...branches, ...worktrees.flatMap((w) => (w.branch ? [w.branch] : []))],
+    ),
   ];
 }
 

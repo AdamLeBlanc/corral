@@ -1,7 +1,7 @@
 import { gpuSummary } from '../../../src/env/gpu';
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, remoteBranchChoices,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prLocalBranch, remoteBranchChoices,
   validateNewBranchName,
 } from '../../../src/commands/newSessionModel';
 import type { PullRequest } from '../../../src/github/prs';
@@ -96,12 +96,15 @@ describe('defaultSessionName', () => {
 });
 
 describe('PR choices', () => {
-  const pr = (number: number, isCrossRepository = true): PullRequest => ({
-    number, title: 'fix: disable optional locks', author: 'Not-Ethan', headRefName: 'main', baseRefName: 'main',
-    isCrossRepository,
+  const pr = (number: number, isCrossRepository = true, headRefName = `fix/${number}`): PullRequest => ({
+    number, title: 'fix: disable optional locks', author: 'Not-Ethan', headRefName, headOwner: 'Not-Ethan',
+    baseRefName: 'main', isCrossRepository,
   });
-  it('prBranchName', () => {
-    expect(prBranchName(51)).toBe('pr-51');
+  it('prLocalBranch follows gh: the head branch, owner-prefixed when a fork head shadows the default branch', () => {
+    expect(prLocalBranch(pr(51), 'origin/main')).toBe('fix/51');
+    expect(prLocalBranch(pr(52, false, 'feat/login'), 'main')).toBe('feat/login');
+    expect(prLocalBranch(pr(53, true, 'main'), 'origin/main')).toBe('Not-Ethan/main');
+    expect(prLocalBranch(pr(54, false, 'main'), 'main')).toBe('main');
   });
   it('lists PRs after worktrees and before local branches', () => {
     const out = orderWorktreeChoices(
@@ -116,16 +119,23 @@ describe('PR choices', () => {
     expect(same[2]).toMatchObject({ type: 'pr', description: 'Not-Ethan · branch' });
   });
   it('a PR with a worktree is not listed twice', () => {
-    const out = orderWorktreeChoices([{ path: '/r.worktrees/pr-51', branch: 'pr-51', state: 'active' }], ['pr-51'], [], [pr(51)]);
+    const out = orderWorktreeChoices([{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'active' }], ['fix/51'], [], [pr(51)]);
     expect(out.some((i) => i.type === 'pr')).toBe(false);
     expect(out[2]).toMatchObject({ type: 'existing', description: 'PR #51' });
-    const orphan = orderWorktreeChoices([{ path: '/r.worktrees/pr-51', branch: 'pr-51', state: 'orphaned' }], [], [], [pr(51)]);
+    const orphan = orderWorktreeChoices([{ path: '/r.worktrees/fix-51', branch: 'fix/51', state: 'orphaned' }], [], [], [pr(51)]);
     expect(orphan[2]).toMatchObject({ description: 'orphaned · PR #51' });
   });
-  it('a pr-N local branch without a worktree stays listed beside its PR', () => {
-    const out = orderWorktreeChoices([], ['pr-51'], [], [pr(51)]);
+  it("a PR's local branch without a worktree stays listed beside its PR", () => {
+    const out = orderWorktreeChoices([], ['fix/51'], [], [pr(51)]);
     expect(out.map((i) => i.type)).toEqual(['new', 'newWithBase', 'pr', 'branch']);
-    expect(out[3]).toMatchObject({ branch: 'pr-51', description: 'existing branch · PR #51' });
+    expect(out[3]).toMatchObject({ branch: 'fix/51', description: 'existing branch · PR #51' });
+  });
+  it("a same-repo PR's branch is not listed again as a remote branch; a fork's same-named branch is", () => {
+    const remotes = [{ remote: 'origin', branch: 'feat/login' }, { remote: 'origin', branch: 'other' }];
+    const same = orderWorktreeChoices([], [], remotes, [pr(60, false, 'feat/login')]);
+    expect(same.filter((i) => i.type === 'remote').map((i) => i.label)).toEqual(['$(cloud) other']);
+    const fork = orderWorktreeChoices([], [], remotes, [pr(60, true, 'feat/login')]);
+    expect(fork.filter((i) => i.type === 'remote')).toHaveLength(2);
   });
 });
 

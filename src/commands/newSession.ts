@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { BUILTIN_PROVIDERS, mergeProviders, type Provider } from '../config/providers';
@@ -5,10 +6,10 @@ import { loadRepoConfig } from '../config/repoConfig';
 import { listGpus } from '../env/gpu';
 import { GitError, runGit } from '../git/exec';
 import {
-  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchPullRequest, fetchRemotes, listBranches,
+  addWorktree, currentBranch, defaultBranch, defaultWorktreePath, fetchRemotes, listBranches,
   listRemoteBranches, listRemoteUrls, refExists, type RemoteRef,
 } from '../git/worktrees';
-import { listOpenPrs, remoteForRepo, type BaseRepo, type PullRequest } from '../github/prs';
+import { checkoutPrWorktree, listOpenPrs, remoteForRepo, type BaseRepo, type PullRequest } from '../github/prs';
 import type { WorktreeView } from '../model/types';
 import type { Services } from '../services/services';
 import { launcherDeps } from '../services/launcherDeps';
@@ -16,7 +17,7 @@ import { createManagedSession, type LaunchRequest } from '../services/sessionLau
 import { getSettings } from '../settings';
 import { runWorktreeSetup } from '../worktree/setup';
 import {
-  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prBranchName, validateNewBranchName,
+  defaultSessionName, gpuChoices, orderWorktreeChoices, parseGpuList, prLocalBranch, validateNewBranchName,
   type GpuSelection,
 } from './newSessionModel';
 
@@ -36,8 +37,11 @@ interface Target {
   track?: string;
   /** The worktree has a detached HEAD; `branch` then holds its directory name. */
   detached?: boolean;
-  /** PR picks only: fetch refs/pull/<number>/head from source (remote name or URL) into `branch` first. */
-  pr?: { number: number; source: string };
+  /**
+   * PR picks only: the worktree starts detached at `base` and `gh pr checkout <number>` sets up the branch inside
+   * it. `branch` is then only the predicted name (prLocalBranch); the branch gh checks out is used afterwards.
+   */
+  pr?: { number: number };
 }
 
 const errText = (e: unknown): string => (e instanceof GitError ? e.stderr.trim() || e.message : e instanceof Error ? e.message : String(e));
@@ -104,11 +108,13 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
   );
   const branches = await listBranches(repo).catch(() => [] as string[]);
   const remotes = await listRemoteBranches(repo).catch(() => [] as RemoteRef[]);
+  const defBranch = await defaultBranch(repo).catch(() => 'main');
   const choices = orderWorktreeChoices(
     (rv?.worktrees ?? []).map((w) => ({ path: w.worktree.path, branch: w.worktree.branch, state: w.state })),
     branches,
     remotes,
     prList?.prs ?? [],
+    defBranch,
   );
   const pick = await vscode.window.showQuickPick(choices, { placeHolder: 'Select worktree' });
   if (!pick) return undefined;
@@ -120,7 +126,7 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
       detached: pick.branch === null,
     };
   }
-  if (pick.type === 'pr' && prList) return prTarget(sv, repo, pick.pr, prList.base);
+  if (pick.type === 'pr' && prList) return prTarget(sv, repo, pick.pr, prList.base, defBranch);
   if (pick.type === 'remote') {
     return {
       repo, worktreePath: defaultWorktreePath(repo, pick.branch, sv.settings().worktreeRoot), branch: pick.branch,
@@ -149,19 +155,19 @@ async function pickWorktree(sv: Services, repo: string): Promise<Target | undefi
 }
 
 /**
- * A PR is fetched from the remote that points at gh's base repo (else its URL) into `pr-N`. The base is the PR's
- * target branch, preferring the remote-tracking ref, so the Changes view shows the PR's own diff.
+ * A PR is checked out by `gh pr checkout`. The base is the PR's target branch, preferring the ref of the remote
+ * that points at gh's base repo, so the Changes view shows the PR's own diff.
  */
-async function prTarget(sv: Services, repo: string, pr: PullRequest, baseRepo: BaseRepo): Promise<Target> {
+async function prTarget(sv: Services, repo: string, pr: PullRequest, baseRepo: BaseRepo, defBranch: string): Promise<Target> {
   const remote = remoteForRepo(await listRemoteUrls(repo).catch(() => []), baseRepo.nameWithOwner);
-  const branch = prBranchName(pr.number);
+  const branch = prLocalBranch(pr, defBranch);
   let base: string;
   if (remote && (await refExists(repo, `refs/remotes/${remote}/${pr.baseRefName}`))) base = `${remote}/${pr.baseRefName}`;
   else if (await refExists(repo, `refs/heads/${pr.baseRefName}`)) base = pr.baseRefName;
   else base = await defaultBranch(repo).catch(() => 'HEAD');
   return {
     repo, worktreePath: defaultWorktreePath(repo, branch, sv.settings().worktreeRoot), branch, base,
-    isNew: true, existingBranch: true, pr: { number: pr.number, source: remote ?? baseRepo.url },
+    isNew: true, existingBranch: false, pr: { number: pr.number },
   };
 }
 
@@ -207,12 +213,6 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
   }
   if (!target) return;
 
-  // No name prompt: the default is short and "Rename Session" changes it later. Clashes get -2, -3 at launch.
-  const name = defaultSessionName(target.repo, target.branch, {
-    defaultBranch: await defaultBranch(target.repo).catch(() => 'main'),
-    detached: target.detached,
-  });
-
   const gpu = await pickGpu(sv, target.repo);
   if (!gpu) return;
 
@@ -228,18 +228,25 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
   }
 
   await state.update(LAST_PROVIDER_KEY, provider.id);
+  let branch = target.branch;
   try {
     const folder = vscode.Uri.file(target.repo);
     const cfg = await loadRepoConfig(target.repo, getSettings(folder).worktreeSetup);
     if (target.isNew) {
-      // A failed PR fetch (e.g. it would drop local commits on pr-N) lands in the catch below; nothing is created.
-      if (target.pr) {
-        await fetchPullRequest(target.repo, { source: target.pr.source, number: target.pr.number, branch: target.branch });
+      // git worktree add accepts an empty directory but not a non-empty one; check before creating anything.
+      if (existsSync(target.worktreePath) && readdirSync(target.worktreePath).length > 0) {
+        throw new Error(`${target.worktreePath} already exists. Remove it or open the worktree that is there.`);
       }
-      await addWorktree(target.repo, {
-        path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
-        track: target.track,
-      });
+      if (target.pr) {
+        branch = await checkoutPrWorktree(target.repo, {
+          path: target.worktreePath, base: target.base, number: target.pr.number, expectedBranch: target.branch,
+        });
+      } else {
+        await addWorktree(target.repo, {
+          path: target.worktreePath, branch: target.branch, base: target.base, existingBranch: target.existingBranch,
+          track: target.track,
+        });
+      }
       // Setup problems never abort the launch: the worktree exists and the agent can still start.
       try {
         const res = await runWorktreeSetup(target.repo, target.worktreePath, cfg);
@@ -250,8 +257,13 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
         void vscode.window.showWarningMessage(`Worktree setup failed: ${errText(e)}. Launching the session anyway.`);
       }
     }
+    // No name prompt: the default is short and "Rename Session" changes it later. Clashes get -2, -3 at launch.
+    const name = defaultSessionName(target.repo, branch, {
+      defaultBranch: await defaultBranch(target.repo).catch(() => 'main'),
+      detached: target.detached,
+    });
     const req: LaunchRequest = {
-      provider, repo: target.repo, worktree: target.worktreePath, branch: target.branch, base: target.base,
+      provider, repo: target.repo, worktree: target.worktreePath, branch, base: target.base,
       sessionName: name, gpu, extraEnv: cfg.env, runSetupCommand: target.isNew, setupCommand: cfg.setup,
     };
     const { sessionId } = await createManagedSession(launcherDeps(sv), req);

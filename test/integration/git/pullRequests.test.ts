@@ -1,8 +1,10 @@
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  addWorktree, defaultWorktreePath, deleteBranch, fetchPullRequest, listRemoteUrls, worktreeSafety,
+  addWorktree, branchSafety, currentBranch, defaultWorktreePath, listBranches, listRemoteUrls, listWorktrees,
+  worktreeSafety,
 } from '../../../src/git/worktrees';
+import { checkoutPrWorktree, type GhRunner } from '../../../src/github/prs';
 import { cleanupRepos, git, makeRepo, writeIn } from '../../helpers/git';
 
 afterEach(cleanupRepos);
@@ -20,139 +22,129 @@ async function setup(): Promise<{ src: string; bare: string; clone: string }> {
   return { src, bare, clone };
 }
 
-const rev = async (cwd: string, ref: string): Promise<string> => (await git(cwd, 'rev-parse', ref)).trim();
-
-/** Commits a file on branch in src (creating it from main) and pushes it to the bare repo as refs/pull/<n>/head. */
-async function openPr(src: string, bare: string, n: number, branch: string, file: string): Promise<string> {
-  await git(src, 'checkout', '-q', '-B', branch, 'main');
-  await writeIn(src, file, `${file}\n`);
-  await git(src, 'add', '.');
-  await git(src, 'commit', '-q', '-m', file);
-  await git(src, 'push', '-q', '-f', bare, `${branch}:refs/pull/${n}/head`);
-  await git(src, 'checkout', '-q', 'main');
-  return rev(src, branch);
+async function commit(cwd: string, file: string): Promise<void> {
+  await writeIn(cwd, file, `${file}\n`);
+  await git(cwd, 'add', '.');
+  await git(cwd, 'commit', '-q', '-m', file);
 }
 
-describe('fetchPullRequest', () => {
-  it('fetches the PR into pr-7 and sets its upstream', async () => {
-    const { src, bare, clone } = await setup();
-    const tip = await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    expect(await rev(clone, 'pr-7')).toBe(tip);
-    expect((await git(clone, 'config', 'branch.pr-7.remote')).trim()).toBe('origin');
-    // A per-PR refspec gives pr-7 a real remote-tracking upstream.
-    expect((await git(clone, 'rev-parse', '--abbrev-ref', 'pr-7@{upstream}')).trim()).toBe('origin/pr/7');
-    expect((await git(clone, 'config', 'branch.pr-7.merge')).trim()).toBe('refs/pull/7/head');
-    const wt = defaultWorktreePath(clone, 'pr-7');
-    await addWorktree(clone, { path: wt, branch: 'pr-7', existingBranch: true });
-    expect(await rev(wt, 'HEAD')).toBe(tip);
+/**
+ * What `gh pr checkout` does for a fork PR that allows maintainer edits: fetch refs/pull/<n>/head into the head
+ * branch, check it out, and point the branch's pull and push at the fork's URL (no remote, no tracking ref).
+ */
+async function ghForkCheckout(wt: string, forkUrl: string, n: number, branch: string): Promise<void> {
+  await git(wt, 'fetch', '-q', 'origin', `refs/pull/${n}/head:${branch}`);
+  await git(wt, 'checkout', '-q', branch);
+  await git(wt, 'config', `branch.${branch}.remote`, forkUrl);
+  await git(wt, 'config', `branch.${branch}.pushRemote`, forkUrl);
+  await git(wt, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
+}
+
+describe('PR checkout in a detached worktree', () => {
+  it('addWorktree with detach starts at the base with no branch', async () => {
+    const { clone } = await setup();
+    const wt = defaultWorktreePath(clone, 'fix/51');
+    await addWorktree(clone, { path: wt, branch: 'fix/51', base: 'origin/main', existingBranch: false, detach: true });
+    expect(await currentBranch(wt)).toBeNull();
+    expect((await git(wt, 'rev-parse', 'HEAD')).trim()).toBe((await git(clone, 'rev-parse', 'origin/main')).trim());
+    expect(await git(clone, 'branch', '--list', 'fix/51')).toBe('');
   });
 
-  it('git pull picks up new PR commits', async () => {
+  it("a fork PR branch's commits count as not on the base, and the result says so", async () => {
     const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    const wt = defaultWorktreePath(clone, 'pr-7');
-    await addWorktree(clone, { path: wt, branch: 'pr-7', existingBranch: true });
-    await git(src, 'checkout', '-q', 'contrib');
-    await writeIn(src, 'more.txt', 'more\n');
-    await git(src, 'add', '.');
-    await git(src, 'commit', '-q', '-m', 'more');
-    await git(src, 'push', '-q', bare, 'contrib:refs/pull/7/head');
-    const newTip = await rev(src, 'contrib');
-    await git(wt, 'pull', '-q', '--ff-only');
-    expect(await rev(wt, 'HEAD')).toBe(newTip);
+    await git(src, 'checkout', '-q', '-b', 'contrib');
+    await commit(src, 'a.txt');
+    await commit(src, 'b.txt');
+    await git(src, 'push', '-q', bare, 'contrib:refs/pull/51/head');
+    const wt = defaultWorktreePath(clone, 'fix/51');
+    await addWorktree(clone, { path: wt, branch: 'fix/51', base: 'origin/main', existingBranch: false, detach: true });
+    await ghForkCheckout(wt, 'git@github.com:contrib/widget.git', 51, 'fix/51');
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 2, notOnBase: 'origin/main' });
+    expect(await branchSafety(clone, 'fix/51', 'origin/main')).toEqual({ unpushed: 2, notOnBase: 'origin/main' });
   });
 
-  it('fork head named main', async () => {
+  it('a fork PR checked out without maintainer edits (upstream refs/pull/<n>/head) is also worded as not on the base', async () => {
     const { src, bare, clone } = await setup();
-    const before = await rev(clone, 'main');
-    // A fork's branch called main: push a divergent commit as the PR without touching the bare repo's main.
-    const tip = await openPr(src, bare, 8, 'fork-main', 'fork.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 8, branch: 'pr-8' });
-    expect(await rev(clone, 'pr-8')).toBe(tip);
-    expect(await rev(clone, 'main')).toBe(before);
+    await git(src, 'checkout', '-q', '-b', 'contrib');
+    await commit(src, 'a.txt');
+    await git(src, 'push', '-q', bare, 'contrib:refs/pull/52/head');
+    await git(clone, 'fetch', '-q', 'origin', 'refs/pull/52/head:patch-1');
+    await git(clone, 'config', 'branch.patch-1.remote', 'origin');
+    await git(clone, 'config', 'branch.patch-1.merge', 'refs/pull/52/head');
+    expect(await branchSafety(clone, 'patch-1', 'origin/main')).toEqual({ unpushed: 1, notOnBase: 'origin/main' });
   });
 
-  it('refuses to overwrite local commits', async () => {
-    const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    await git(clone, 'checkout', '-q', 'pr-7');
-    await writeIn(clone, 'mine.txt', 'mine\n');
-    await git(clone, 'add', '.');
-    await git(clone, 'commit', '-q', '-m', 'mine');
-    await git(clone, 'checkout', '-q', 'main');
-    const mine = await rev(clone, 'pr-7');
-    await openPr(src, bare, 7, 'rewritten', 'other.txt'); // force-pushed, unrelated to the local commit
-    await expect(fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' })).rejects.toThrow();
-    expect(await rev(clone, 'pr-7')).toBe(mine);
+  it('a branch whose remote was removed is not taken for a fork', async () => {
+    const { clone } = await setup();
+    await git(clone, 'branch', 'old');
+    await git(clone, 'config', 'branch.old.remote', 'gone');
+    await git(clone, 'config', 'branch.old.merge', 'refs/heads/old');
+    expect(await branchSafety(clone, 'old', 'origin/main')).toEqual({ unpushed: 0 });
   });
 
-  it('fetches from a URL source', async () => {
+  it('a same-repo PR branch tracks the remote and counts only local commits', async () => {
     const { src, bare, clone } = await setup();
-    const tip = await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: bare, number: 7, branch: 'pr-7' });
-    expect(await rev(clone, 'pr-7')).toBe(tip);
-    expect((await git(clone, 'config', 'branch.pr-7.remote')).trim()).toBe(bare);
+    await git(src, 'checkout', '-q', '-b', 'feat/login');
+    await commit(src, 'login.txt');
+    await git(src, 'push', '-q', bare, 'feat/login');
+    await git(clone, 'fetch', '-q', 'origin');
+    const wt = defaultWorktreePath(clone, 'feat/login');
+    await addWorktree(clone, { path: wt, branch: 'feat/login', base: 'origin/main', existingBranch: false, detach: true });
+    await git(wt, 'checkout', '-q', '-b', 'feat/login', '--track', 'origin/feat/login'); // what gh does
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 0 });
+    await commit(wt, 'mine.txt');
+    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 1 });
+    expect(await branchSafety(clone, 'feat/login', 'origin/main')).toEqual({ unpushed: 1 });
   });
 });
 
-describe('fetchPullRequest on an existing pr-N', () => {
-  it('an untouched PR worktree has nothing unpushed', async () => {
+describe('checkoutPrWorktree', () => {
+  /** A stand-in for gh: does the fork checkout in the worktree, then optionally fails like gh would. */
+  const fakeGh = (forkUrl: string, branch: string, fail: boolean): GhRunner => async (cwd, args) => {
+    await ghForkCheckout(cwd, forkUrl, Number(args[2]), branch);
+    if (fail) throw new Error('gh: could not set up the branch');
+    return '';
+  };
+
+  it('returns the branch gh checked out', async () => {
     const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    const wt = defaultWorktreePath(clone, 'pr-7');
-    await addWorktree(clone, { path: wt, branch: 'pr-7', existingBranch: true });
-    expect(await worktreeSafety(wt, 'origin/main')).toEqual({ dirty: 0, unpushed: 0 });
+    await git(src, 'checkout', '-q', '-b', 'contrib');
+    await commit(src, 'a.txt');
+    await git(src, 'push', '-q', bare, 'contrib:refs/pull/51/head');
+    const path = defaultWorktreePath(clone, 'fix/51');
+    const got = await checkoutPrWorktree(clone, {
+      path, base: 'origin/main', number: 51, expectedBranch: 'fix/51', run: fakeGh('git@github.com:c/w.git', 'fix/51', false),
+    });
+    expect(got).toBe('fix/51');
+    expect(await currentBranch(path)).toBe('fix/51');
   });
 
-  it('fetching twice does not duplicate the refspec', async () => {
+  it('a failed gh removes the worktree and the branch it created', async () => {
     const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    const specs = (await git(clone, 'config', '--get-all', 'remote.origin.fetch')).split('\n').filter(Boolean);
-    expect(specs.filter((s) => s.includes('refs/pull/7/head'))).toHaveLength(1);
+    await git(src, 'checkout', '-q', '-b', 'contrib');
+    await commit(src, 'a.txt');
+    await git(src, 'push', '-q', bare, 'contrib:refs/pull/51/head');
+    const path = defaultWorktreePath(clone, 'fix/51');
+    await expect(checkoutPrWorktree(clone, {
+      path, base: 'origin/main', number: 51, expectedBranch: 'fix/51', run: fakeGh('git@github.com:c/w.git', 'fix/51', true),
+    })).rejects.toThrow('could not set up the branch');
+    expect(await listWorktrees(clone)).toHaveLength(1);
+    expect(await listBranches(clone)).toEqual(['main']);
   });
 
-  it('fast-forwards a pr-N that is behind the PR', async () => {
-    const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    await git(src, 'checkout', '-q', 'contrib');
-    await writeIn(src, 'more.txt', 'more\n');
-    await git(src, 'add', '.');
-    await git(src, 'commit', '-q', '-m', 'more');
-    await git(src, 'push', '-q', bare, 'contrib:refs/pull/7/head');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    expect(await rev(clone, 'pr-7')).toBe(await rev(src, 'contrib'));
-  });
-
-  it('refuses a pr-N with local commits and says how to open it', async () => {
-    const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    await git(clone, 'checkout', '-q', 'pr-7');
-    await writeIn(clone, 'mine.txt', 'mine\n');
-    await git(clone, 'add', '.');
-    await git(clone, 'commit', '-q', '-m', 'mine');
-    await git(clone, 'checkout', '-q', 'main');
-    const mine = await rev(clone, 'pr-7');
-    await expect(fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' })).rejects.toThrow(
-      /pr-7 has commits that are not in the PR/,
-    );
-    expect(await rev(clone, 'pr-7')).toBe(mine);
-  });
-
-  it('deleteBranch removes the PR refspec and tracking ref', async () => {
-    const { src, bare, clone } = await setup();
-    await openPr(src, bare, 7, 'contrib', 'pr.txt');
-    await fetchPullRequest(clone, { source: 'origin', number: 7, branch: 'pr-7' });
-    await deleteBranch(clone, 'pr-7');
-    expect(await git(clone, 'config', '--get-all', 'remote.origin.fetch')).not.toContain('refs/pull/7/head');
-    expect(await git(clone, 'for-each-ref', 'refs/remotes/origin/pr')).toBe('');
+  it('a failed gh keeps a branch that existed before', async () => {
+    const { clone } = await setup();
+    await git(clone, 'branch', 'fix/51');
+    const path = defaultWorktreePath(clone, 'fix/51');
+    const failing: GhRunner = async (cwd) => {
+      await git(cwd, 'checkout', '-q', 'fix/51');
+      throw new Error('gh: failed');
+    };
+    await expect(checkoutPrWorktree(clone, {
+      path, base: 'origin/main', number: 51, expectedBranch: 'fix/51', run: failing,
+    })).rejects.toThrow();
+    expect(await listBranches(clone)).toContain('fix/51');
+    expect(await listWorktrees(clone)).toHaveLength(1);
   });
 });
 
