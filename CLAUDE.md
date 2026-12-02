@@ -14,7 +14,7 @@ changes, and Corral notifies you when an agent waits on you. Design: `docs/desig
 - `services/`: shared `Services`, data gathering, the refresh loop, the session launcher.
 - `state/`: state dir paths, registry and status JSON (atomic writes), notifier install.
 - `terminals/`: VS Code terminals attached to tmux sessions, adoption after reload, `-view-N` names.
-- `tmux/`: tmux client, format strings (U+001F field separator), default options.
+- `tmux/`: tmux client, format strings (TAB field separator, `tmux -u`), default options.
 - `ui/`: attention UI (notifications, status bar, Ctrl+Alt+N).
 - `views/`: Sessions and Worktrees tree providers, the `corral-base` diff content provider.
 - `worktree/`: per-repo worktree setup (copy, symlink, commands).
@@ -27,8 +27,8 @@ Node 22 is required: run `nvm use` (`.nvmrc`). vitest fails on Node 18, which ma
 
 ## Invariants
 - Integration tests use a private tmux socket (`test/helpers/tmux.ts`) and must never touch the user's tmux server.
-- Integration tests and tmux need a UTF-8 locale (`LANG=C.UTF-8`). Otherwise tmux escapes the U+001F
-  separator and 17 tests fail.
+- Integration tests set `LANG=C.UTF-8` in CI for a predictable locale. The tmux client always
+  passes `-u` and uses a TAB format separator, so a C locale no longer breaks snapshot parsing.
 - Never edit the user's `~/.tmux.conf` or global Claude/Codex config. Agent hooks are injected per launch
   (`--settings`, `-c notify=...`).
 - `package.json` `contributes` and the code must agree: command IDs, `when` clauses, context keys, setting

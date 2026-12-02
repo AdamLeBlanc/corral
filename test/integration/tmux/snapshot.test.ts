@@ -39,4 +39,36 @@ describe('TmuxClient snapshot', () => {
       TmuxNotFoundError,
     );
   });
+
+  // Regression for #5: without -u / a UTF-8 locale, tmux used to escape the old U+001F
+  // separator (or rewrite TAB to '_'). The client always passes -u and uses TAB, so a
+  // POSIX locale must still parse sessions/windows/panes.
+  it('parses a snapshot under LANG=C', async () => {
+    const prev = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE };
+    process.env.LANG = 'C';
+    process.env.LC_ALL = 'C';
+    delete process.env.LC_CTYPE;
+    try {
+      await withTmux(async (c) => {
+        await c.run(['new-session', '-d', '-s', 'lang-c', '-c', '/tmp']);
+        const snap = await vi.waitFor(
+          async () => {
+            const s = await c.snapshot();
+            expect(s.sessions).toHaveLength(1);
+            expect(s.sessions[0].name).toBe('lang-c');
+            expect(s.panes[0]?.currentPath).toBe('/tmp');
+            return s;
+          },
+          { timeout: 5000, interval: 50 },
+        );
+        expect(snap.windows.length).toBeGreaterThanOrEqual(1);
+        expect(snap.panes.length).toBeGreaterThanOrEqual(1);
+      });
+    } finally {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

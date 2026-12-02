@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { SEP, parsePanes, parseSessions, parseWindows } from '../../../src/tmux/format';
+import {
+  PANE_FORMAT,
+  SEP,
+  SESSION_FORMAT,
+  WINDOW_FORMAT,
+  parsePanes,
+  parseSessions,
+  parseWindows,
+} from '../../../src/tmux/format';
 
 const sessionLine = (managed: string, view = '', hooks = '') =>
   ['$3', 'my.repo:feat x', '/tmp/a b', '1', '1733000000', managed, 'uuid-1', 'claude', '/w', '/r', 'feat/x', 'main', hooks, view].join(SEP);
+
+describe('SEP', () => {
+  it('is TAB (tmux 3.4+ escapes U+001F as \\037 in format output)', () => {
+    expect(SEP).toBe('\t');
+    expect(SEP).not.toBe('\u001f');
+    for (const fmt of [SESSION_FORMAT, WINDOW_FORMAT, PANE_FORMAT]) {
+      expect(fmt).toContain('\t');
+      expect(fmt).not.toContain('\u001f');
+    }
+  });
+});
 
 describe('parseSessions', () => {
   it('parses a managed session with tags', () => {

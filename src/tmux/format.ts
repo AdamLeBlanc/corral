@@ -1,6 +1,15 @@
 import type { TmuxPane, TmuxSession, TmuxWindow } from './types';
 
-export const SEP = '\u001f';
+/**
+ * Field separator for tmux -F format strings.
+ *
+ * U+001F (unit separator) looks ideal, but tmux 3.4+ escapes every control byte
+ * below 0x20 except TAB as a literal `\NNN` octal sequence in format output, so
+ * a US delimiter arrives as the four characters `\037` and parsing breaks. Older
+ * tmux under a non-UTF-8 locale (e.g. LANG=C) does the same. TAB is preserved
+ * verbatim; TmuxClient always passes `-u` so a C locale does not rewrite it to `_`.
+ */
+export const SEP = '\t';
 
 const fmt = (fields: string[]): string => fields.map((f) => `#{${f}}`).join(SEP);
 

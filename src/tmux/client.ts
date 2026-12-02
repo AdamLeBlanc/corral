@@ -55,7 +55,10 @@ export class TmuxClient {
 
   constructor(opts: TmuxClientOptions = {}) {
     this.tmuxPath = opts.tmuxPath ?? 'tmux';
+    // -u: write UTF-8 even when the process locale is C/POSIX, so the TAB field
+    // separator in format.ts is not rewritten to '_' (see SEP there).
     this.prefixArgs = [
+      '-u',
       ...(opts.socketName ? ['-L', opts.socketName] : []),
       ...(opts.configFile ? ['-f', opts.configFile] : []),
     ];

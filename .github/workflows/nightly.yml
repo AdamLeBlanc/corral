@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # tmux prints its format separator (U+001F) literally only in a UTF-8 locale.
+  # Predictable locale for the runner; the tmux client also passes -u for C locales.
   LANG: C.UTF-8
   LC_ALL: C.UTF-8
   TERM: xterm-256color
