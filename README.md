@@ -77,12 +77,16 @@ A new rider wants to join the outfit? Look their work over before you let them i
 
 > Requires the [GitHub CLI](https://cli.github.com/) (`gh`), installed and signed in with `gh auth login`. Without it, pull requests simply don't show up in the picker.
 
-1. Click **+** (New Agent Session…). Open pull requests, forks included, are listed after your worktrees as `#51 <title>`, with the author and whether it comes from a fork.
-2. Pick one. Corral fetches it into a local branch `pr-51`, makes a worktree, and starts your agent there in a session named `pr-51`.
+1. Click **+** (New Agent Session…). Open pull requests, forks included, are listed after your worktrees as `#51 <title> (PR)`, with the author and whether it comes from a fork. Worktrees and branches that belong to a PR are marked `(PR)` too.
+2. Pick one. Corral makes a worktree and runs `gh pr checkout` in it, so the branch is set up the same way `gh` always does it. Your agent starts there in a session named after the branch.
 3. The worktree's base is the branch the PR targets, so its **Changes** list shows exactly what the PR changes.
-4. When the contributor pushes more commits, run `git pull` in the worktree to bring them in.
 
-Corral never pushes back to the contributor's branch. Leave your review on GitHub and let them push the fixes.
+What you get depends on where the PR's branch lives:
+
+- **Your own repo:** the PR's real branch (`feat/login`, tracking `origin/feat/login`). Work it like any branch: `git pull` brings in your teammates' commits, and `git push` updates the PR.
+- **A fork:** the contributor's branch, fetched from the PR. `git pull` brings in their new commits. Leave your review on GitHub and let them push the fixes. If the PR allows maintainer edits, `gh` points `git push` at their fork.
+
+When you remove a fork PR's worktree, Corral can't tell your commits from the contributor's, so it counts the commits not on the base branch and says so.
 
 ## 🗺️ The lay of the land
 
