@@ -511,3 +511,186 @@ Writing a prompt while the agent works is folded into the basket: build it durin
 - [ ] Codex's `notify` payload carries `last-assistant-message`.
 - [ ] Claude's transcript path encoding for paths with other special characters.
 - [ ] Bracketed paste into Claude and Codex arrives as one prompt, without sending.
+
+## Group 4: Keeping the tally (checkpoints, history)
+
+### Why saddle up
+
+- **Checkpoints:** an agent can wreck a good state in one turn. Claude Code's own rewind skips files changed by shell commands and only knows its own session. Corral can keep save points for any agent, catch every change, and keep them across a kill and relaunch.
+- **History:** tasks already outlive their sessions on disk (#52), but nothing shows them. A small list makes finished or abandoned work findable again.
+
+Like the other groups, neither comes from felt pain. Both passed the "I'd use that" bar; history is low priority.
+
+### Goals
+
+- Automatic save points at the end of each agent turn, plus named ones, for any provider.
+- Compare and restore, whole worktree or one file, without ever losing work or rewriting history.
+- A short list of closed tasks, with a way back into each.
+
+### Non-goals
+
+- Moving the branch back, reverting commits, or any other history rewrite.
+- Capturing or restoring ignored, excluded or oversized files.
+- Syncing checkpoints anywhere (they're never pushed).
+- A search or analytics view over history.
+
+### Anti-goals
+
+- A restore that loses work: every restore is itself undoable.
+- Bloating `.git` with dependency folders or large files every turn.
+- Quietly storing secrets: excluded by default, and every checkpoint says what it skipped.
+- Checkpoints that need Corral's state dir to make sense: they live in git.
+
+### Fences already built (constraints)
+
+- **#53's snapshot helper** captures a worktree, untracked-but-not-ignored files included, under a hidden ref, without touching the worktree, index or branch. #53 leaves ref retention for checkpoints to decide.
+- **Turn ends** are already detected: the refresher model (`src/services/refresher.ts`) carries each session's status, and `src/ui/attention.ts` already reacts to working → idle for notifications. Hookless providers reach idle through the silence fallback.
+- **#52's task record** keeps tasks until deleted, with `closedAt` and `outcome` reserved for history, and leaves retention and delete to history.
+- No background service: every window does its own work, so two windows on one repo both see each turn end.
+
+### Who rides first (dependencies)
+
+- **#53** (snapshot helper): hard, for checkpoints. It gains exclude pathspecs and a size limit for this group.
+- **#52** (task record): hard, for history.
+- **#62** (basket paste helper, from #38): soft. Used for "tell the agent files were restored".
+- **#61** (Show Last Reply): soft. History offers it when the transcript still exists.
+
+### Trails considered (approaches)
+
+#### When checkpoints are taken
+
+- **A. Automatically at every turn end.** Never forgotten, but the list fills with turn entries.
+- **B. Only on Save Checkpoint.** Few, meaningful entries, but you think of saving right after the damage.
+- **C. Both (chosen):** automatic per turn, pruned to a configurable count, plus named ones that are never pruned.
+
+#### What Restore does when the agent committed after the checkpoint
+
+- **1. Restore files only (chosen).** The branch keeps its commits, the restored files show as uncommitted changes on top. Nothing lost, nothing rewritten.
+- **2. Also move the branch back.** A true "go back", but it rewrites the branch and can lose pushed or unreflogged work.
+
+### Design
+
+#### Settings
+
+```jsonc
+"corral.checkpoints.keep": 20,            // automatic checkpoints kept per worktree; 0 turns them off
+"corral.checkpoints.maxFileSize": "10MB", // larger untracked files are skipped
+"corral.checkpoints.exclude": [
+  // secrets
+  ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.keystore",
+  "id_rsa*", "id_ed25519*", ".netrc", ".npmrc", "credentials*.json",
+  // heavy, rebuildable
+  "node_modules/", ".venv/", "venv/", "__pycache__/", "target/",
+  "dist/", "build/", ".next/", ".terraform/", "coverage/", "*.log"
+],
+"corral.history.keepDays": 30,            // tasks closed through Corral older than this are pruned
+"corral.history.keepUnclosedDays": 7      // tasks never closed through Corral (killed outside it, crashes) are pruned sooner
+```
+
+User settings, not `.corral.json` keys (a per-repo exclude override is a follow-up). `exclude` uses `.gitignore` syntax and applies to **untracked files only**: tracked files are always captured, because git already has them. Setting the list replaces the defaults; the docs show the defaults so they can be extended. `.env.*` also skips an untracked `.env.example`, on purpose: a false skip costs little.
+
+#### What a checkpoint holds
+
+- **Captured:** tracked files as they are on disk, and untracked files that are neither gitignored, nor matched by `exclude`, nor larger than `maxFileSize`.
+- **Skipped, and listed:** each checkpoint records what it skipped ("not captured: `.env`, `data.bin` (240 MB)"), so a gap is never silent.
+- **Never touched:** ignored files. Restore doesn't roll back `node_modules`, build output or a gitignored `.env`.
+- **The user's index:** untouched by taking or restoring.
+
+#### Storage
+
+- **Refs only (my call):** `refs/corral/checkpoints/<worktree-key>/<timestamp>`, each a #53 snapshot commit with `HEAD` as its parent. `<worktree-key>` identifies the worktree (for example its directory name plus a short hash of its path); the exact form is the builder's.
+- **The commit message carries** the label (empty for automatic ones), whether it's named, the time, the source session, and the skipped list. No Corral state file is needed, so checkpoints survive a lost state dir.
+- **Never pushed** by a normal push (`refs/corral/*`). The docs say `git push --mirror` would push them, and that an untracked, non-ignored secret not on the exclude list ends up in local `.git` objects until pruned and garbage-collected.
+
+#### Taking checkpoints
+
+- **Automatic (my call on the moments):** a window snapshots a session's worktree:
+  - **after a turn:** status goes from working to idle, or from working to exited (an agent that quits or crashes may just have done damage). Needs-attention is mid-turn and doesn't count;
+  - **at launch:** when Corral starts a session, so the first turn has a "before";
+  - **before a turn,** where it can be seen: when a hook reports working on prompt submit (Claude today, Codex with #34), and just before Corral pastes a prompt itself (#38 first prompt, #62 basket). This also saves edits the human made between turns. Providers that only reach working through output get no "before" checkpoint; the previous "after" stands in;
+  - **catch-up:** when a window first sees an idle session (after a reload, or a turn that ended with no window open), it takes one.
+
+  The tree check below makes extra moments nearly free: most of them write nothing. Labels say which moment: `after turn`, `before turn`, `at launch`. Turned off with `keep: 0`.
+- **Named:** **Save Checkpoint…** on a worktree or session row, asking for a label. Works with no session at all.
+- **Skipped when nothing changed (my call):** if the snapshot's tree matches the latest checkpoint's tree, no ref is written. That also stops two windows on one repo from making duplicates, since both compute the same tree. A rare race that writes two identical refs is harmless.
+- **Pruning:** after writing an automatic checkpoint, the oldest automatic ones beyond `keep` are deleted. Named ones are never pruned.
+
+#### What you see
+
+```
+▾ feat-login   ● claude idle
+    ▸ Changes (7)
+    ▾ Checkpoints
+        ★ before auth refactor      13:05   [Compare] [Restore…]
+          after turn · 14:32    3 files
+          before turn · 14:10   1 file
+```
+
+- A **Checkpoints** node under each worktree with any, newest first. Named ones are marked ★. The tooltip lists what was skipped.
+- The node reads refs on the git refresh, only for expanded worktrees.
+
+#### Compare, Restore, Open
+
+- **Compare:** the checkpoint against the files as they are now, file by file in the native diff editor, with **Restore This File** on each.
+- **Restore…** (whole worktree):
+  1. Refused while the worktree's agent is working, and while a merge or rebase is in progress.
+  2. Takes a safety checkpoint of the current state first (named "before restore to <label/time>", so it isn't pruned away by the next turn).
+  3. Makes the captured files match the checkpoint: changed and deleted files are written back, and untracked files created since are deleted. Excluded, oversized and ignored files are never deleted.
+  4. Leaves `HEAD`, the branch and the index alone. If the agent committed since, the restored state shows as uncommitted changes on top of those commits.
+  5. Offers **Tell the Agent**: pastes "Files in this worktree were restored to checkpoint <label/time>; re-read before editing." with the #62 paste helper, without Enter.
+- **Open as New Worktree:** a detached throwaway worktree at the checkpoint, like #53's reviewer, with Remove as the cleanup default.
+
+#### Cleanup
+
+Removing a worktree through Corral deletes its checkpoint refs; the cleanup dialog says how many. Refs left behind by worktrees removed outside Corral are listed by a **Prune Checkpoints** command (worktree keys with no matching worktree) and deleted on confirm.
+
+#### History
+
+```
+▸ History (12)
+    feat: token refresh   feat-login · claude   closed 2d ago   branch exists
+      [Open in New Session] [Show Last Reply] [Delete]
+```
+
+- **The list:** a collapsed **History** node at the bottom of the Sessions view: tasks (#52) of the repos open in the window that have no live session. Newest first.
+- **Each row is derived from the task's session files (my call),** with no new fields:
+  - **title** and **providers** (all sessions');
+  - **branch:** a bake-off's kept attempt; otherwise the most recent `implement` or `handoff` session's branch. Review sessions are detached and never count;
+  - **closed:** the latest `closedAt`, or the latest session `createdAt` when none was closed through Corral;
+  - **state:** `outcome` where one was written (bake-offs), otherwise whether the branch still exists (`branch exists` / `branch gone`). Nothing new writes `outcome` in this design.
+- **Read only when expanded:** task folders are scanned when the node is expanded and on refresh while it stays expanded, never in the background.
+- **Open in New Session:** for a bake-off with no kept attempt, first picks among the attempts' branches. Then, when the branch still exists, starts a session on it (its worktree, or a new worktree for the branch) that joins the task. When it's gone, says so and offers the task's prompt as a new task.
+- **Show Last Reply** (#61): shown when the last session's transcript can still be read.
+- **Delete:** removes the task folder (and its hand-off packages). Branches, worktrees and checkpoints are never touched.
+- **Retention:** when a window starts, tasks closed through Corral whose latest `closedAt` is older than `keepDays` are deleted. Tasks never closed through Corral (no `closedAt`) are deleted when their latest session `createdAt` is older than `keepUnclosedDays`. Also deleted are task folders that have no session files and are older than a day (left by an interrupted launch). A task is never pruned while any of its sessions has a registry entry (the registry is global in the state dir) or a live tmux session tagged with its id (the tmux server is shared), so the check works for repos not open in the window.
+
+### Follow-ups (one line each; designed only if needed)
+
+- A per-repo `checkpoints.exclude` in `.corral.json`.
+- Checkpoints on more moments than turn ends (before Restore is already one; maybe before a hand-off or a combine).
+- Filtering or searching history.
+
+### Rough terrain (edge cases)
+
+- **A turn ends while the user is mid-commit or the index is locked:** the snapshot uses its own index and `GIT_OPTIONAL_LOCKS=0` (#45), so it doesn't fight the user's git. If it fails, it's skipped and logged once.
+- **A worktree with thousands of untracked files:** the snapshot's cost is `git add -A` on a temporary index; the exclude list keeps the usual heavy folders out. If a snapshot takes longer than a few seconds, it's logged, and the docs suggest adding to `exclude`.
+- **Restore This File for a file deleted since:** writes it back. For a file that didn't exist at the checkpoint: Compare shows it as added, and Restore This File deletes it.
+- **Two windows restore at once:** the second sees the agent idle and the files already changed; its safety checkpoint captures the first restore's result, so nothing is lost.
+- **A history entry whose repo is no longer open:** not shown; it's still pruned by retention from any window, using the global registry and tmux checks above.
+
+### Testing
+
+- **Unit:** pruning (named kept, oldest automatic dropped); exclude and size rules; skipped-list formatting; history sorting and retention.
+- **Integration (real git):** an automatic checkpoint captures an untracked file and skips `.env` and an oversized file; Restore brings back changed, deleted and untracked files, deletes newer untracked files, keeps excluded ones, and leaves `HEAD`, branch and index untouched; Restore after a commit leaves the commit; identical trees write no new ref.
+- **Manual:** a wrecked turn restored from the Checkpoints node; reopening a task from History.
+
+### Left to the wrangler
+
+- The exact `<worktree-key>` and ref naming, and the commit message format.
+- How the size limit is enforced (for example listing untracked files with sizes before adding).
+- Icons, and how many checkpoints the node shows before a "show older" item.
+
+### To verify
+
+- [ ] Exclude pathspecs (`:(exclude,glob)…`) with `git add -A` on a temporary index behave like `.gitignore` patterns for directories and nested files.
+- [ ] Snapshot time on a large worktree, to see whether per-turn checkpoints need throttling.
