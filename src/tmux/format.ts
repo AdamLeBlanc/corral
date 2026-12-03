@@ -4,7 +4,7 @@ export const SEP = '\u001f';
 
 const fmt = (fields: string[]): string => fields.map((f) => `#{${f}}`).join(SEP);
 
-export const SESSION_FORMAT = fmt([
+const SESSION_FIELD_NAMES = [
   'session_id',
   'session_name',
   'session_path',
@@ -19,9 +19,11 @@ export const SESSION_FORMAT = fmt([
   '@corral_base',
   '@corral_hooks',
   '@corral_view',
-]);
+];
+export const SESSION_FORMAT = fmt(SESSION_FIELD_NAMES);
+const SESSION_FIELDS = SESSION_FIELD_NAMES.length;
 
-export const WINDOW_FORMAT = fmt([
+const WINDOW_FIELD_NAMES = [
   'session_id',
   'window_id',
   'window_index',
@@ -29,9 +31,11 @@ export const WINDOW_FORMAT = fmt([
   'window_active',
   'window_bell_flag',
   'window_activity',
-]);
+];
+export const WINDOW_FORMAT = fmt(WINDOW_FIELD_NAMES);
+const WINDOW_FIELDS = WINDOW_FIELD_NAMES.length;
 
-export const PANE_FORMAT = fmt([
+const PANE_FIELD_NAMES = [
   'session_id',
   'window_id',
   'pane_id',
@@ -43,7 +47,9 @@ export const PANE_FORMAT = fmt([
   'pane_dead_status',
   'window_zoomed_flag',
   '@corral_agent',
-]);
+];
+export const PANE_FORMAT = fmt(PANE_FIELD_NAMES);
+const PANE_FIELDS = PANE_FIELD_NAMES.length;
 
 /**
  * tmux 3.4+ escapes control characters in command output (vis(3), C-style/octal), so SEP
@@ -52,15 +58,30 @@ export const PANE_FORMAT = fmt([
  */
 const ESCAPED_SEP = '\\037';
 
-function rows(out: string): string[][] {
-  return out
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) => line.split(line.includes(SEP) ? SEP : ESCAPED_SEP));
+const warned = new Set<string>();
+
+/**
+ * Splits tmux output into rows of `count` fields. tmux prints a newline in a path or option value
+ * as a raw newline, which splits one record across lines. A row with the wrong field count is
+ * dropped (and logged once), so one odd path only costs its own row.
+ */
+function rows(out: string, count: number): string[][] {
+  const result: string[][] = [];
+  for (const line of out.split('\n')) {
+    if (line.length === 0) continue;
+    const fields = line.split(line.includes(SEP) ? SEP : ESCAPED_SEP);
+    if (fields.length === count) {
+      result.push(fields);
+    } else if (!warned.has(line) && warned.size < 100) {
+      warned.add(line);
+      console.warn(`Corral: ignoring tmux row with ${fields.length} fields, expected ${count} (a control character in a path?): ${JSON.stringify(line)}`);
+    }
+  }
+  return result;
 }
 
 export function parseSessions(out: string): TmuxSession[] {
-  return rows(out).map((f) => ({
+  return rows(out, SESSION_FIELDS).map((f) => ({
     id: f[0],
     name: f[1],
     path: f[2],
@@ -75,7 +96,7 @@ export function parseSessions(out: string): TmuxSession[] {
 }
 
 export function parseWindows(out: string): TmuxWindow[] {
-  return rows(out).map((f) => ({
+  return rows(out, WINDOW_FIELDS).map((f) => ({
     sessionId: f[0],
     id: f[1],
     index: Number(f[2]),
@@ -87,7 +108,7 @@ export function parseWindows(out: string): TmuxWindow[] {
 }
 
 export function parsePanes(out: string): TmuxPane[] {
-  return rows(out).map((f) => ({
+  return rows(out, PANE_FIELDS).map((f) => ({
     sessionId: f[0],
     windowId: f[1],
     id: f[2],
