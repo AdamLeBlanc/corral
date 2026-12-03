@@ -105,3 +105,29 @@ describe('tmux 3.4+ escaped separator', () => {
     expect(s.path).toBe('/tmp/back\\to');
   });
 });
+
+describe('control characters in paths', () => {
+  const paneLine = (path: string, id: string) => ['$0', '@1', id, '0', '1', 'zsh', path, '0', '', '0', '1'].join(SEP);
+
+  it('keeps a TAB inside a path in its own field', () => {
+    const [s] = parseSessions(sessionLine('1').replace('/tmp/a b', '/tmp/a\tb'));
+    expect(s.path).toBe('/tmp/a\tb');
+    expect(s.tags?.id).toBe('uuid-1');
+  });
+
+  it('drops a pane row whose path holds a newline and keeps the others', () => {
+    const out = [paneLine('/p1', '%1'), paneLine('/tmp/c\nd', '%2'), paneLine('/p3', '%3')].join('\n');
+    expect(parsePanes(out).map((p) => p.id)).toEqual(['%1', '%3']);
+  });
+
+  it('drops a session row whose tag holds a newline and keeps the others', () => {
+    const bad = sessionLine('1').replace('/w', '/w\nx');
+    const out = [sessionLine('1'), bad, sessionLine('')].join('\n');
+    expect(parseSessions(out)).toHaveLength(2);
+  });
+
+  it('drops a window row with the wrong field count', () => {
+    const good = ['$0', '@1', '0', 'bash', '1', '0', '5'].join(SEP);
+    expect(parseWindows([good, 'bad\nname' + SEP + '1'].join('\n'))).toHaveLength(1);
+  });
+});
