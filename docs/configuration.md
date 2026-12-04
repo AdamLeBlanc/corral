@@ -129,7 +129,7 @@ Writing a job runner that agents hand long jobs to? Here's what every Corral age
 | `CORRAL_STATE_DIR` | Corral's state directory. |
 | `CORRAL_CGROUP_PARENT` | The session's delegated cgroup directory (`.../corral-<id>.scope`). Unset when delegation isn't available. |
 
-- **Job cgroups:** create a sibling of `supervisor` under `$CORRAL_CGROUP_PARENT` (for example `$CORRAL_CGROUP_PARENT/job-1`), write the job's pid to its `cgroup.procs`, and read `memory.peak` and `memory.events` once the job and all its children have exited. Remove the directory with `rmdir` when done. Don't put processes directly in `$CORRAL_CGROUP_PARENT`: with `memory` enabled for children, only leaf cgroups can hold processes.
+- **Job cgroups:** create a sibling of `supervisor` under `$CORRAL_CGROUP_PARENT` (for example `$CORRAL_CGROUP_PARENT/job-1`), write the job's pid to its `cgroup.procs`, and read `memory.peak` and `memory.events` once the job and all its children have exited (`memory.peak` needs Linux 5.19 or later). Remove the directory with `rmdir` when done. Don't put processes directly in `$CORRAL_CGROUP_PARENT`: with `memory` enabled for children, only leaf cgroups can hold processes.
 - **Messaging the agent:** read `$CORRAL_STATE_DIR/inbox/$CORRAL_ID.json` at send time, not at job start, and connect to its `socket` with its `token`. If the file is missing or the connection fails, fall back to the `CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_CODE_MESSAGING_TOKEN` captured when the job started. Codex sessions have no inbox file. See [how-it-works.md](how-it-works.md#sending-word-back).
 - **Checking on a session's jobs:** `systemctl --user status corral-<id>.scope` lists every process in the scope. Corral never stops it; it ends when its last process exits.
 
