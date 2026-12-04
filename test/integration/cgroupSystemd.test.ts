@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { probeCgroupDelegation } from '../../src/env/cgroup';
@@ -33,19 +34,24 @@ function wrap(args: string[]) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function waitActive(id: string): Promise<void> {
+/** Waits until the scope is active and its holder has moved into `supervisor`, so a join can't race it. */
+async function waitHeld(id: string): Promise<void> {
+  const unit = `corral-${id}.scope`;
   for (let i = 0; i < 50; i++) {
-    if (spawnSync('systemctl', ['--user', 'is-active', '--quiet', `corral-${id}.scope`]).status === 0) return;
+    const cg = spawnSync('systemctl', ['--user', 'show', '-P', 'ControlGroup', unit], { encoding: 'utf8' }).stdout.trim();
+    const procs = cg ? path.join('/sys/fs/cgroup', cg, 'supervisor', 'cgroup.procs') : '';
+    const active = spawnSync('systemctl', ['--user', 'is-active', '--quiet', unit]).status === 0;
+    if (active && procs && existsSync(procs) && readFileSync(procs, 'utf8').trim()) return;
     await sleep(100);
   }
-  throw new Error(`corral-${id}.scope never became active`);
+  throw new Error(`${unit} never held a process in supervisor`);
 }
 
 /** Starts the wrapper around `sleep 30` in the background; it holds the scope until stopped. */
 async function holdScope(id: string): Promise<void> {
   const child = spawn('sh', [script, id, '--', 'sleep', '30'], { env: cleanEnv(), stdio: 'ignore' });
   holders.push(child);
-  await waitActive(id);
+  await waitHeld(id);
 }
 
 afterEach(() => {

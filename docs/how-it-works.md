@@ -17,7 +17,7 @@ For the original design and the reasons behind it, see [design.md](design.md).
 
 Status comes from hooks injected **per launch**, so nothing is written to your global Claude or Codex configuration:
 
-- **Claude**: `--settings '<json>'` adds `Notification`, `Stop` and `UserPromptSubmit` hooks that call the notifier with `needs-attention`, `idle` and `working`.
+- **Claude**: `--settings '<json>'` adds `Notification`, `Stop` and `UserPromptSubmit` hooks that call the notifier with `needs-attention`, `idle` and `working`. A `SessionStart` hook writes only the [inbox](#sending-word-back), no status.
 - **Codex**: `-c 'notify=[...]'` runs the notifier when a turn completes. If your `~/.codex/config.toml` has its own `notify` command, it is read and **preserved**: the notifier records the status and then runs your command with the original payload.
 
 No hook data? Corral falls back to reading the screen:
@@ -79,7 +79,7 @@ Where it can't work (macOS, no systemd user manager, a container without delegat
 cgroup delegation unavailable (<reason>); agents start without CORRAL_CGROUP_PARENT
 ```
 
-The wrapper also falls back to a plain start by itself if anything fails at launch time, so a launch never fails because of the cgroup. Set `CORRAL_CGROUP_DEBUG=1` in the environment to see its reasons on stderr. Sessions started before this feature keep running without a scope until restarted.
+The wrapper also falls back to a plain start by itself if anything fails at launch time, so a launch never fails because of the cgroup. To see its reasons, run it by hand with `CORRAL_CGROUP_DEBUG=1`, for example `CORRAL_CGROUP_DEBUG=1 sh <stateDir>/bin/corral-cgroup.sh <id> -- true`; they go to stderr. Sessions started before this feature keep running without a scope until restarted.
 
 ## Sending word back
 
