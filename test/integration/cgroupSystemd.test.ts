@@ -114,14 +114,14 @@ describe.skipIf(!supported)('corral-cgroup.sh against real systemd', () => {
     expect(r.stdout).toMatch(new RegExp(`^P=.*/corral-${id}\\.scope$`, 'm'));
   });
 
-  it('join-only started right after the creator still joins', async () => {
+  it('join-only --wait started right after the creator still joins', async () => {
     // Like the setup window, opened right after the agent's launch: no waiting for the scope first.
     const id = newId();
     const holder = spawn('sh', [script, id, '--', 'sleep', '30'], { env: cleanEnv(), stdio: 'ignore' });
     holders.push(holder);
     const r = spawnSync(
       'sh',
-      [script, '--join-only', id, '--', 'sh', '-c', 'cat /proc/self/cgroup; echo "P=$CORRAL_CGROUP_PARENT"'],
+      [script, '--join-only', '--wait', id, '--', 'sh', '-c', 'cat /proc/self/cgroup; echo "P=$CORRAL_CGROUP_PARENT"'],
       { env: cleanEnv(), encoding: 'utf8', timeout: 15000 },
     );
     expect(r.status).toBe(0);
@@ -139,5 +139,18 @@ describe.skipIf(!supported)('corral-cgroup.sh against real systemd', () => {
         parent = (await c.run(['show-options', '-v', '-t', 'cg', '@corral_cgroup_parent']).catch(() => '')).trim();
       }
       expect(parent).toMatch(new RegExp(`/corral-${id}\\.scope$`));
+    }));
+
+  it('records @corral_cgroup_parent on every session of a group', () =>
+    withTmux(async (c) => {
+      const id = newId();
+      await c.run(['new-session', '-d', '-s', 'cg', 'sleep 30']);
+      const pane = (await c.run(['display-message', '-p', '-t', 'cg', '#{pane_id}'])).trim();
+      await c.run(['new-session', '-d', '-s', 'cg-view-1', '-t', 'cg']);
+      await c.run(['respawn-pane', '-k', '-t', pane, `sh ${script} ${id} -- sleep 5`]);
+      const read = async (s: string) => (await c.run(['show-options', '-qv', '-t', s, '@corral_cgroup_parent']).catch(() => '')).trim();
+      for (let i = 0; i < 50 && !(await read('cg')).endsWith(`/corral-${id}.scope`); i++) await sleep(100);
+      expect(await read('cg')).toMatch(new RegExp(`/corral-${id}\\.scope$`));
+      expect(await read('cg-view-1')).toBe(await read('cg'));
     }));
 });

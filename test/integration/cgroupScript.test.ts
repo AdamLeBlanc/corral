@@ -12,12 +12,18 @@ const testCommand = ['sh', '-c', 'echo ran:$CORRAL_CGROUP_PARENT >> "$LOG"; exit
 const systemctlStub = `#!/bin/sh
 case "$2" in
   is-active)
-    # STUB_ACTIVE_AFTER=N: inactive for the first N checks, then active (counted in a state file).
+    # Every check is counted in $LOG.polls. STUB_ACTIVE_AFTER=N: inactive for the first N checks, then
+    # active. STUB_INACTIVE_AFTER=N: active for the first N checks, then inactive. Else STUB_ACTIVE (3).
+    echo x >> "\$LOG.polls"
+    polls=\$(wc -l < "\$LOG.polls")
+    rc=\${STUB_ACTIVE:-3}
     if [ -n "\$STUB_ACTIVE_AFTER" ]; then
-      echo x >> "\$LOG.polls"
-      [ "\$(wc -l < "\$LOG.polls")" -gt "\$STUB_ACTIVE_AFTER" ] && exit 0 || exit 3
+      [ "\$polls" -gt "\$STUB_ACTIVE_AFTER" ] && rc=0 || rc=3
+    elif [ -n "\$STUB_INACTIVE_AFTER" ]; then
+      [ "\$polls" -gt "\$STUB_INACTIVE_AFTER" ] && rc=3 || rc=0
     fi
-    exit "\${STUB_ACTIVE:-3}" ;;
+    if [ "\$3" != --quiet ]; then [ "\$rc" = 0 ] && echo active || echo inactive; fi
+    exit "\$rc" ;;
   show) echo /fake/corral-x.scope ;;
 esac
 `;
@@ -130,8 +136,13 @@ describe('corral-cgroup.sh', () => {
     expect(ranLines()).toHaveLength(1);
   });
 
-  it('join-only waits for a scope that appears shortly after', () => {
-    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE_AFTER: '3' });
+  const polls = () => (existsSync(`${log}.polls`) ? readFileSync(`${log}.polls`, 'utf8').split('\n').filter(Boolean).length : 0);
+
+  it.each([
+    ['--join-only', '--wait'],
+    ['--wait', '--join-only'],
+  ])('join-only %s %s waits for a scope that appears shortly after', (f1, f2) => {
+    const r = run([f1, f2, 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE_AFTER: '3' });
     expect(r.status).toBe(0);
     const lines = runLines();
     expect(lines).toHaveLength(1);
@@ -139,18 +150,46 @@ describe('corral-cgroup.sh', () => {
     expect(ranLines()).toHaveLength(1);
   });
 
-  it('join-only gives up within about 3 seconds', () => {
+  it('join-only --wait gives up within about 3 seconds', () => {
     const start = Date.now();
-    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '3', RC: '4' });
+    const r = run(['--join-only', '--wait', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '3', RC: '4' });
     expect(Date.now() - start).toBeLessThan(6000);
     expect(r.status).toBe(4);
     expect(runLines()).toEqual([]);
     expect(ranLines()).toEqual(['ran:']);
+    expect(polls()).toBeGreaterThan(10);
   });
 
-  it('a join waits for supervisor and falls back if it never appears', () => {
+  it('join-only without --wait checks once and falls back at once', () => {
+    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE_AFTER: '1', RC: '4' });
+    expect(r.status).toBe(4);
+    expect(polls()).toBe(1);
+    expect(runLines()).toEqual([]);
+    expect(ranLines()).toEqual(['ran:']);
+  });
+
+  it('the agent joins an active unit without waiting', () => {
+    run(['abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '0' });
+    expect(polls()).toBe(2); // the agent's check, then joinable's
+    expect(runLines()).toHaveLength(1);
+    expect(ranLines()).toHaveLength(1);
+  });
+
+  it('the agent creates the unit again when an active unit it could not join ends', () => {
     rmSync(path.join(cgRoot, 'fake'), { recursive: true });
+    const r = run(['abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_INACTIVE_AFTER: '4', RC: '5' });
+    expect(r.status).toBe(5);
+    const lines = runLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('--unit=corral-abc');
+    expect(ranLines()).toHaveLength(1);
+  });
+
+  it('the agent falls back after about 3 seconds when an active unit stays unjoinable', () => {
+    rmSync(path.join(cgRoot, 'fake'), { recursive: true });
+    const start = Date.now();
     const r = run(['abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '0' });
+    expect(Date.now() - start).toBeLessThan(6000);
     expect(r.status).toBe(0);
     expect(runLines()).toEqual([]);
     expect(ranLines()).toEqual(['ran:']);
@@ -202,6 +241,70 @@ describe('corral-cgroup.sh in a tmux pane', () => {
       expect(current).toBe('sleep');
     }),
   );
+
+  /** Env assignments for a pane command: stubbed systemd, a cgroup root that doesn't exist. */
+  const paneEnv = (extra: Record<string, string> = {}) =>
+    Object.entries({
+      PATH: `${stubBin}:${process.env.PATH ?? ''}`, LOG: log, CORRAL_CGROUP_ROOT: path.join(dir, 'no-such-cgroup-root'),
+      STUB_RUN: 'run', STUB_ACTIVE: '3', ...extra,
+    }).map(([k, v]) => `${k}='${v}'`).join(' ');
+
+  async function waitFor(check: () => Promise<boolean>): Promise<boolean> {
+    for (let i = 0; i < 50; i++) {
+      if (await check()) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  }
+
+  it('Ctrl-Z neither stops nor reruns the command', () =>
+    withTmux(async (c) => {
+      const job = path.join(dir, 'job.sh');
+      writeFileSync(job, `echo start >> '${log}'\nexec sleep 30\n`);
+      await c.run(['new-session', '-d', '-s', 'cg', `env ${paneEnv()} sh ${script} abc -- sh ${job}`]);
+      const current = async () => (await c.run(['display-message', '-p', '-t', 'cg', '#{pane_current_command}'])).trim();
+      expect(await waitFor(async () => (await current()) === 'sleep')).toBe(true);
+      await c.run(['send-keys', '-t', 'cg', 'C-z']);
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(logLines().filter((l) => l === 'start')).toEqual(['start']);
+      expect(await current()).toBe('sleep');
+      // Nothing on the pane's terminal is left stopped.
+      const tty = (await c.run(['display-message', '-p', '-t', 'cg', '#{pane_tty}'])).trim().replace(/^\/dev\//, '');
+      const ps = spawnSync('ps', ['-t', tty, '-o', 'stat=,comm='], { encoding: 'utf8' }).stdout;
+      expect(ps).toMatch(/sleep/);
+      expect(ps.split('\n').filter((l) => l.trim().startsWith('T'))).toEqual([]);
+    }));
+
+  it.each([
+    ['the agent clears', [] as string[], null],
+    ['a join-only window keeps', ['--join-only'], '/old/corral-abc.scope'],
+  ])('falling back plainly, %s @corral_cgroup_parent', (_label, flags, expected) =>
+    withTmux(async (c) => {
+      await c.run(['new-session', '-d', '-s', 'cg', 'sleep 30']);
+      await c.setOption({ scope: 'session', target: 'cg', name: '@corral_cgroup_parent', value: '/old/corral-abc.scope' });
+      const job = path.join(dir, 'job.sh');
+      writeFileSync(job, `echo ran >> '${log}'\nexec sleep 30\n`);
+      await c.run(['new-window', '-t', 'cg', `env ${paneEnv({ STUB_RUN: 'fail' })} sh ${script} ${flags.join(' ')} abc -- sh ${job}`]);
+      expect(await waitFor(async () => logLines().includes('ran'))).toBe(true);
+      expect(await c.getOption('session', 'cg', '@corral_cgroup_parent')).toBe(expected);
+    }));
+
+  it('the agent clears @corral_cgroup_parent on every session of a group', () =>
+    withTmux(async (c) => {
+      await c.run(['new-session', '-d', '-s', 'cg', 'sleep 30']);
+      const pane = (await c.run(['display-message', '-p', '-t', 'cg', '#{pane_id}'])).trim();
+      // A -view-N session made later: '-t <pane>' would pick it over the original.
+      await c.run(['new-session', '-d', '-s', 'cg-view-1', '-t', 'cg']);
+      for (const s of ['cg', 'cg-view-1']) {
+        await c.setOption({ scope: 'session', target: s, name: '@corral_cgroup_parent', value: '/old/corral-abc.scope' });
+      }
+      const job = path.join(dir, 'job.sh');
+      writeFileSync(job, `echo ran >> '${log}'\nexec sleep 30\n`);
+      await c.run(['respawn-pane', '-k', '-t', pane, `env ${paneEnv({ STUB_RUN: 'fail' })} sh ${script} abc -- sh ${job}`]);
+      expect(await waitFor(async () => logLines().includes('ran'))).toBe(true);
+      expect(await c.getOption('session', 'cg', '@corral_cgroup_parent')).toBeNull();
+      expect(await c.getOption('session', 'cg-view-1', '@corral_cgroup_parent')).toBeNull();
+    }));
 });
 
 describe('installScript', () => {
