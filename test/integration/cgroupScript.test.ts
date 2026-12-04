@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installScript } from '../../src/state/notifierInstall';
+import { withTmux } from '../helpers/tmux';
 
 const script = path.resolve('resources/corral-cgroup.sh');
 const testCommand = ['sh', '-c', 'echo ran:$CORRAL_CGROUP_PARENT >> "$LOG"; exit ${RC:-0}'];
@@ -118,6 +119,15 @@ describe('corral-cgroup.sh', () => {
     expect(ranLines()).toHaveLength(1);
   });
 
+  it.each([
+    ['with the stubs', true],
+    ['without the stubs', false],
+  ])('exits 127 without a command %s', (_label, stubs) => {
+    const r = run(['abc', '--'], { STUB_RUN: 'run', STUB_ACTIVE: '3' }, { stubs });
+    expect(r.status).toBe(127);
+    expect(runLines()).toEqual([]);
+  });
+
   it('rejects an unsafe id', () => {
     run(['a/b', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '3' });
     expect(runLines()).toEqual([]);
@@ -133,6 +143,28 @@ describe('corral-cgroup.sh', () => {
     expect(r.status).toBe(0);
     expect(readFileSync(path.join(dir, 'out'), 'utf8')).toBe('a b\n{"k":"v w"}\nit\'s\n');
   });
+});
+
+describe('corral-cgroup.sh in a tmux pane', () => {
+  // The pane must report the command, not the wrapper: tmux reads the terminal's foreground process group.
+  it.each([
+    ['wrapped', true],
+    ['plain', false],
+  ])('pane_current_command is the command when %s', (_label, stubs) =>
+    withTmux(async (c) => {
+      const PATH = stubs ? `${stubBin}:${process.env.PATH ?? ''}` : minimalPath();
+      const env = { PATH, LOG: log, CORRAL_CGROUP_ROOT: path.join(dir, 'no-such-cgroup-root'), STUB_RUN: 'run', STUB_ACTIVE: '3' };
+      const assignments = Object.entries(env).map(([k, v]) => `${k}='${v}'`);
+      const sleepCmd = stubs ? 'sleep' : '/bin/sleep';
+      await c.run(['new-session', '-d', '-s', 'cg', `env ${assignments.join(' ')} sh ${script} abc -- ${sleepCmd} 30`]);
+      let current = '';
+      for (let i = 0; i < 50 && current !== 'sleep'; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        current = (await c.run(['display-message', '-p', '-t', 'cg', '#{pane_current_command}'])).trim();
+      }
+      expect(current).toBe('sleep');
+    }),
+  );
 });
 
 describe('installScript', () => {

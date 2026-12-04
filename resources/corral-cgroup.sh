@@ -11,11 +11,12 @@ id=${1:-}
 [ "$1" = "--" ] && shift
 root=${CORRAL_CGROUP_ROOT:-/sys/fs/cgroup}   # test seam; passed to the inner scripts
 log() { [ "${CORRAL_CGROUP_DEBUG:-}" = 1 ] && echo "corral-cgroup: $*" >&2; return 0; }
-plain() { log "$1"; shift; unset CORRAL_CGROUP_PARENT; exec "$@"; }   # plain "reason" "$@"
+plain() { log "$1"; shift; unset CORRAL_CGROUP_PARENT; exec "$@"; exit 127; }   # plain "reason" "$@"
 
 case $id in
   '' | *[!A-Za-z0-9._-]*) plain "unsafe id '$id'" "$@" ;;
 esac
+[ $# -gt 0 ] || plain "no command"
 command -v systemd-run >/dev/null 2>&1 || plain "no systemd-run" "$@"
 marker=$(mktemp 2>/dev/null) || plain "mktemp failed" "$@"
 
@@ -52,8 +53,16 @@ fi
 exec "$@"'
 
 unit="corral-$id.scope"
-sdrun() {   # systemd-run with its errors off the agent's screen; fd 9 carries the real stderr
+# systemd-run with its errors off the agent's screen; fd 9 carries the real stderr. Job control (set -m)
+# runs it in its own process group that owns the terminal, so the command is the pane's foreground
+# process: tmux names the pane after it and Ctrl-C reaches it, not this shell. set +m hands the terminal
+# back to the original process group. Without a tty both are silent no-ops.
+sdrun() {
+  { set -m; } 2>/dev/null
   if [ "${CORRAL_CGROUP_DEBUG:-}" = 1 ]; then systemd-run "$@" 9>&2; else systemd-run "$@" 9>&2 2>/dev/null; fi
+  set -- $?
+  { set +m; } 2>/dev/null
+  return "$1"
 }
 active() { systemctl --user is-active --quiet "$unit" 2>/dev/null; }
 started() { [ ! -e "$marker" ]; }
