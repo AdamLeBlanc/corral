@@ -271,7 +271,7 @@ async function run(sv: Services, state: vscode.Memento, arg?: WorktreeArg): Prom
       provider, repo: target.repo, worktree: target.worktreePath, branch, base: target.base,
       sessionName: name, gpu, extraEnv: cfg.env, runSetupCommand: target.isNew, setupCommand: cfg.setup,
     };
-    const { sessionId } = await createManagedSession(launcherDeps(sv), req);
+    const { sessionId } = await createManagedSession(await launcherDeps(sv), req);
     // Look the session up directly: refreshNow may join a poll that began before the session existed.
     const created = (await sv.tmux.snapshot()).sessions.find((s) => s.id === sessionId);
     if (created) sv.terminals.openSession(created);

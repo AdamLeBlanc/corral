@@ -56,13 +56,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const refresher = new Refresher({ tmux, status, registry, workspaceState: context.workspaceState, settings: getSettings, log });
   const terminals = new TerminalManager(tmux, settings.tmuxPath);
-  const sv: Services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, settings: getSettings };
+  // Off the activation path; launches await it. A failed probe or install means unwrapped launches, never a failed one.
+  const cgroupScript = probeCgroupDelegation()
+    .then((probe) => {
+      if (!probe.ok) log(`cgroup delegation unavailable (${probe.reason}); agents start without CORRAL_CGROUP_PARENT`);
+      return probe.ok ? cgroupInstalled : undefined;
+    })
+    .catch((e: unknown) => {
+      log(`cgroup delegation check failed: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    });
+  const sv: Services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, cgroupScript, settings: getSettings };
   services = sv;
-
-  void probeCgroupDelegation().then((probe) => {
-    if (probe.ok && cgroupInstalled) sv.cgroupScript = cgroupInstalled;
-    else if (!probe.ok) log(`cgroup delegation unavailable (${probe.reason}); agents start without CORRAL_CGROUP_PARENT`);
-  });
 
   const sessionsView = new SessionsView(refresher, context.workspaceState);
   const worktreesView = new WorktreesView(refresher);

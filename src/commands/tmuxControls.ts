@@ -135,13 +135,14 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
     });
 
   /**
-   * Joins the session's cgroup when delegation works and the session's agent runs in a scope; both are read
-   * at call time (delegation can be set up after activation, the scope recorded or cleared by any launch).
+   * Joins the session's cgroup when delegation works and the session's agent runs in a scope. Waits for the
+   * activation probe; the scope is read at call time (any launch records or clears it).
    */
   const shellCmd = async (s: SessionView): Promise<string[] | undefined> => {
-    if (!sv.cgroupScript || !s.session.tags?.id) return undefined;
+    const script = await sv.cgroupScript;
+    if (!script || !s.session.tags?.id) return undefined;
     const parent = await tmux.getOption('session', s.session.id, '@corral_cgroup_parent').catch(() => null);
-    return newShellCommand(sv.cgroupScript, s.session.tags.id, parent, userShell());
+    return newShellCommand(script, s.session.tags.id, parent, userShell());
   };
 
   const split = (direction: 'horizontal' | 'vertical') => async (node: Node): Promise<void> => {
