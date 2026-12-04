@@ -64,10 +64,11 @@ marker=$(mktemp 2>/dev/null) || plain "mktemp failed" "$@"
 # Inner scripts. Positional args: marker, then (create) the cgroup root or (join) the parent, then the
 # command. Removing the marker tells the outer shell the command was started. systemd-run's own stderr is
 # silenced (see sdrun); the inner script first restores the real stderr from fd 9. If that fails, the
-# marker stays and the outer shell falls back.
-prelude='exec 2>&9 9>&-
-rm -f "$1"'
+# marker stays and the outer shell falls back. A join removes it only once the move succeeds; a failed
+# move exits instead, so the outer shell goes on as for any failed join (an agent creates the scope again).
+prelude='exec 2>&9 9>&-'
 create="$prelude
+"'rm -f "$1"'"
 $record"'
 cg=$2$(cut -d: -f3 /proc/self/cgroup)
 shift 2
@@ -80,13 +81,11 @@ fi
 exec "$@"'
 join="$prelude
 $record"'
-cg=$2
+m=$1 cg=$2
 shift 2
-if { echo $$ > "$cg/supervisor/cgroup.procs"; } 2>/dev/null; then
-  export CORRAL_CGROUP_PARENT="$cg"; record
-else
-  unset CORRAL_CGROUP_PARENT
-fi
+{ echo $$ > "$cg/supervisor/cgroup.procs"; } 2>/dev/null || exit 1
+rm -f "$m"
+export CORRAL_CGROUP_PARENT="$cg"; record
 exec "$@"'
 
 unit="corral-$id.scope"

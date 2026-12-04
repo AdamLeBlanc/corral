@@ -185,6 +185,30 @@ describe('corral-cgroup.sh', () => {
     expect(ranLines()).toHaveLength(1);
   });
 
+  it('the agent creates the unit again when moving into an active unit fails', () => {
+    // A supervisor that vanishes between the check and the move: the write is refused.
+    const procs = path.join(cgRoot, 'fake/corral-x.scope/supervisor/cgroup.procs');
+    rmSync(procs);
+    mkdirSync(procs);
+    const r = run(['abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_INACTIVE_AFTER: '4', RC: '5' });
+    expect(r.status).toBe(5);
+    const lines = runLines();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).not.toContain('--unit=');
+    expect(lines[1]).toContain('--unit=corral-abc');
+    expect(ranLines()).toEqual(['ran:']);
+  });
+
+  it('a join-only window runs plainly when moving into the unit fails', () => {
+    const procs = path.join(cgRoot, 'fake/corral-x.scope/supervisor/cgroup.procs');
+    rmSync(procs);
+    mkdirSync(procs);
+    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '0', RC: '4' });
+    expect(r.status).toBe(4);
+    expect(runLines()).toHaveLength(1);
+    expect(ranLines()).toEqual(['ran:']);
+  });
+
   it('the agent falls back after about 3 seconds when an active unit stays unjoinable', () => {
     rmSync(path.join(cgRoot, 'fake'), { recursive: true });
     const start = Date.now();
