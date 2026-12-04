@@ -89,7 +89,7 @@ When the startup check passes but sessions still start without a scope, look at 
 
 Claude Code gives its hooks a messaging socket (`CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_CODE_MESSAGING_TOKEN`), but the socket path changes every time `claude` restarts. So a job started before Restart Agent, a resume or a reboot restore would report to a dead socket. Corral keeps a stable address per session instead:
 
-- `<stateDir>/inbox/<CORRAL_ID>.json` (that is, `$CORRAL_STATE_DIR/inbox/$CORRAL_ID.json`) names the socket and token of the `claude` running that session right now:
+- `<stateDir>/inbox/<CORRAL_ID>.json` (that is, `$CORRAL_STATE_DIR/inbox/$CORRAL_ID.json`) names the socket and token from the latest Claude hook in that session, so normally the `claude` running there now:
 
   ```json
   {"socket":"/run/user/1000/cc-socks/12345.sock","token":"<token>","ts":1764800000000}
@@ -98,6 +98,7 @@ Claude Code gives its hooks a messaging socket (`CLAUDE_CODE_MESSAGING_SOCKET` a
   `ts` is when it was written, in milliseconds since the epoch.
 - The notifier writes it atomically with mode 0600 on every Claude hook, including a `SessionStart` hook Corral adds, so it is refreshed on start, resume, restore and every turn.
 - It is deleted with the session's status when the session is cleaned up.
+- It can go stale: after `claude` exits, the file keeps naming its dead socket until the next `claude` in the session runs a hook. A sender must handle a failed connection (the fallback is in [configuration.md](configuration.md#for-job-runner-authors)).
 - Claude only: Codex and other providers get no inbox file.
 
 Any process holding `CORRAL_ID` and `CORRAL_STATE_DIR` (a job, a worker) can read the file at the moment it wants to send. See [configuration.md](configuration.md#for-job-runner-authors).
