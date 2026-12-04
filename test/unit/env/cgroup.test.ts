@@ -29,8 +29,16 @@ describe('probeCgroupDelegation', () => {
     expect(await probeCgroupDelegation({ platform: 'linux', run })).toEqual({ ok: false, reason: 'memory controller not delegated' });
   });
 
-  it('passes when memory is delegated', async () => {
+  it("requires a writable scope cgroup", async () => {
     const run = res({ stdout: 'memory pids\n' });
+    expect(await probeCgroupDelegation({ platform: 'linux', run })).toEqual({
+      ok: false,
+      reason: "scope's cgroup not writable (delegation refused)",
+    });
+  });
+
+  it('passes when memory is delegated and the scope cgroup is writable', async () => {
+    const run = res({ stdout: 'memory pids\ncorral-delegated\n' });
     expect(await probeCgroupDelegation({ platform: 'linux', run })).toEqual({ ok: true });
     const [cmd, args] = (run as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string[]];
     expect(cmd).toBe('systemd-run');
