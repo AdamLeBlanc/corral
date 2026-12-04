@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,6 +129,40 @@ describe('restoreSession', () => {
       const sid = await restoreSession(d, entry, fake);
       expect(sid).toBe(first.sessionId);
       expect((await c.snapshot()).sessions).toHaveLength(1);
+    }));
+});
+
+describe('cgroup wrapping', () => {
+  it('wraps the agent and setup window when cgroupScript is set', () =>
+    withTmux(async (c) => {
+      const { d, req } = await setup(c);
+      const dir = await mkdtemp(join(tmpdir(), 'corral-cg-'));
+      const log = join(dir, 'log');
+      const script = join(dir, 'cg.sh');
+      await writeFile(script, `#!/bin/sh\necho "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
+      await chmod(script, 0o755);
+      d.cgroupScript = script;
+      const lines = async (n: number): Promise<string[]> => {
+        let l: string[] = [];
+        for (let i = 0; i < 50; i++) {
+          l = (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+          if (l.length >= n) break;
+          await wait(100);
+        }
+        return l;
+      };
+      const r = await createManagedSession(d, req({ runSetupCommand: true, setupCommand: 'echo setup' }));
+      const l = await lines(2);
+      expect(l).toHaveLength(2);
+      expect(l.filter((x) => x.startsWith('id-1 -- /bin/sh -lc'))).toHaveLength(1);
+      expect(l.filter((x) => x.startsWith('--join-only id-1 -- /bin/sh -lc echo setup'))).toHaveLength(1);
+      expect(await capture(c, r.sessionId, 'started')).toContain('started');
+
+      const pane0 = (await c.snapshot()).panes.find((x) => x.sessionId === r.sessionId && x.isAgent)!;
+      await relaunchAgent(d, pane0.id, fake, { corralId: r.corralId, sessionName: 'my_sess' });
+      const l3 = await lines(3);
+      expect(l3).toHaveLength(3);
+      expect(l3.filter((x) => x.startsWith('id-1 -- /bin/sh -lc'))).toHaveLength(2);
     }));
 });
 
