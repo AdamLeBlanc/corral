@@ -30,8 +30,7 @@ npm run test:integration  # tmux integration tests
 ```
 
 - **Unit tests** live in `test/unit/` and cover the pure logic.
-- **Integration tests** live in `test/integration/` and run against a real tmux server on a private socket, so they never touch your own sessions.
-- **Integration tests need a UTF-8 locale.** Run them with `LANG=C.UTF-8` (or another UTF-8 locale); otherwise tmux escapes Corral's field separator and 17 of them fail.
+- **Integration tests** live in `test/integration/` and run against a real tmux server on a private socket (`test/helpers/tmux.ts`), so they never touch your own sessions. Corral's tmux client always passes `-u`, so a non-UTF-8 locale such as `LANG=C` does not break parsing on tmux 3.6a (one test covers this).
 - **The manual test pass** is [docs/manual-test.md](docs/manual-test.md). Run the relevant parts when you change anything in the UI.
 
 ## ✍️ Commit style
