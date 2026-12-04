@@ -15,5 +15,7 @@ export interface Services {
   stateDir: string;
   /** Installed copy of the notifier (<stateDir>/bin/notifier.sh), the path hooks must reference. */
   notifierPath: string;
+  /** Installed cgroup helper; set once the activation probe shows delegation works. */
+  cgroupScript?: string;
   settings: () => Settings;
 }

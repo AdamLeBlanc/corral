@@ -27,6 +27,7 @@ export interface LauncherDeps {
   registry: Registry;
   stateDir: string;
   notifierPath: string;
+  cgroupScript?: string;
   defaults: ParsedOption[];
   remoteControl: boolean;
   codexConfigPath?: string;

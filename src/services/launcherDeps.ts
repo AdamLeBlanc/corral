@@ -7,7 +7,7 @@ export function launcherDeps(sv: Services): LauncherDeps {
   const settings = sv.settings();
   const defaults = settings.tmuxDefaults.map(parseDefaultLine).filter((o): o is ParsedOption => o !== null);
   return {
-    tmux: sv.tmux, registry: sv.registry, stateDir: sv.stateDir, notifierPath: sv.notifierPath,
+    tmux: sv.tmux, registry: sv.registry, stateDir: sv.stateDir, notifierPath: sv.notifierPath, cgroupScript: sv.cgroupScript,
     defaults, remoteControl: settings.remoteControl,
   };
 }
