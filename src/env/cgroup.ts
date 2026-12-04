@@ -23,12 +23,14 @@ const defaultRun: ProbeRun = (cmd, args) =>
 
 /**
  * Prints the controllers available to the cgroup that systemd-run created for the scope, then whether the
- * scope is really delegated: a child cgroup can be made in it (some hosts list the controllers but keep
- * the scope's cgroup owned by root, so every launch would fall back).
+ * wrapper's create steps work in it: make 'supervisor', move into it, enable memory for children. Some hosts
+ * (systemd 259 on GitHub's ubuntu-26.04 runners) create and delegate the scope but refuse the move with EIO,
+ * so every launch would fall back.
  */
 const INNER =
   'cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); cat "$cg/cgroup.controllers"; ' +
-  'mkdir "$cg/corral-probe" 2>/dev/null && rmdir "$cg/corral-probe" && echo corral-delegated';
+  '{ mkdir "$cg/supervisor" && echo $$ > "$cg/supervisor/cgroup.procs" && ' +
+  'echo +memory > "$cg/cgroup.subtree_control"; } 2>/dev/null && echo corral-delegated';
 
 /** Checks once whether a user systemd scope with a delegated, memory-capable cgroup can be created. */
 export async function probeCgroupDelegation(
@@ -44,6 +46,6 @@ export async function probeCgroupDelegation(
     return { ok: false, reason: `systemd-run --user failed: ${line || `exit ${r.code}`}` };
   }
   if (!/\bmemory\b/.test(r.stdout)) return { ok: false, reason: 'memory controller not delegated' };
-  if (!/^corral-delegated$/m.test(r.stdout)) return { ok: false, reason: "scope's cgroup not writable (delegation refused)" };
+  if (!/^corral-delegated$/m.test(r.stdout)) return { ok: false, reason: 'delegated scope refused the move into supervisor' };
   return { ok: true };
 }
