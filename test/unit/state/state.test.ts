@@ -88,4 +88,15 @@ describe('StatusStore', () => {
     await s.remove('a');
     expect(await s.listIds()).toEqual(['b']);
   });
+  it('listIds includes ids that only have an inbox file, not its temp files', async () => {
+    const s = new StatusStore(dir);
+    mkdirSync(path.join(dir, 'inbox'), { recursive: true });
+    writeFileSync(inboxFile(dir, 'c'), '{}');
+    writeFileSync(`${inboxFile(dir, 'd')}.tmp.123`, '{}');
+    expect(await s.listIds()).toEqual(['c']);
+    await s.ack('a');
+    expect((await s.listIds()).sort()).toEqual(['a', 'c']);
+    await s.remove('c');
+    expect(await s.listIds()).toEqual(['a']);
+  });
 });

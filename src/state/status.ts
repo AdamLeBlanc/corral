@@ -26,18 +26,23 @@ export class StatusStore {
     await fs.rm(inboxFile(this.stateDir, id), { force: true });
   }
 
+  /** Ids with a status, ack or inbox file (an inbox can outlive the others), for pruning leftovers. */
   async listIds(): Promise<string[]> {
-    let names: string[];
-    try {
-      names = await fs.readdir(path.dirname(statusFile(this.stateDir, 'x')));
-    } catch {
-      return [];
-    }
     const ids = new Set<string>();
-    for (const n of names) {
-      const m = /^(.+)\.(json|ack)$/.exec(n);
-      if (m) ids.add(m[1]);
-    }
+    const add = async (dir: string, re: RegExp): Promise<void> => {
+      let names: string[];
+      try {
+        names = await fs.readdir(dir);
+      } catch {
+        return;
+      }
+      for (const n of names) {
+        const m = re.exec(n);
+        if (m) ids.add(m[1]);
+      }
+    };
+    await add(path.dirname(statusFile(this.stateDir, 'x')), /^(.+)\.(json|ack)$/);
+    await add(path.dirname(inboxFile(this.stateDir, 'x')), /^(.+)\.json$/);
     return [...ids];
   }
 }
