@@ -1,3 +1,5 @@
+import { userShell } from '../env/shell';
+
 export type HookType = 'claude-settings' | 'codex-notify' | 'none';
 
 export interface Provider {
@@ -148,6 +150,6 @@ export function buildLaunch(p: Provider, ctx: LaunchContext): string[] {
   ];
 }
 
-export function wrapInLoginShell(argv: string[], shell: string = process.env.SHELL || '/bin/sh'): string[] {
-  return [shell, '-lc', 'exec "$@"', 'corral', ...argv];
+export function wrapInLoginShell(argv: string[], shell?: string): string[] {
+  return [userShell(shell), '-lc', 'exec "$@"', 'corral', ...argv];
 }

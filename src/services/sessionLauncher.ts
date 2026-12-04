@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { wrapInCgroup } from './cgroupWrap';
+import { userShell } from '../env/shell';
 import { buildLaunch, wrapInLoginShell, type LaunchContext, type Provider } from '../config/providers';
 import { readUserCodexNotify } from '../config/codexNotify';
 import type { RegistryEntry } from '../model/types';
@@ -66,7 +67,7 @@ async function buildAgentArgv(
     remoteControl: d.remoteControl,
     userCodexNotify: provider.hooks.type === 'codex-notify' ? await readUserCodexNotify(d.codexConfigPath) : null,
   };
-  return wrapInCgroup(d.cgroupScript, corralId, wrapInLoginShell(buildLaunch(provider, ctx), d.shell), false);
+  return wrapInCgroup(d.cgroupScript, corralId, wrapInLoginShell(buildLaunch(provider, ctx), d.shell));
 }
 
 async function uniqueSessionName(tmux: TmuxClient, raw: string): Promise<string> {
@@ -100,7 +101,7 @@ export async function createManagedSession(
     if (r.runSetupCommand && setup) {
       await d.tmux.newWindow({
         target: sessionId, cwd: r.worktree, name: 'setup', detached: true,
-        command: wrapInCgroup(d.cgroupScript, corralId, [d.shell ?? process.env.SHELL ?? '/bin/sh', '-lc', setup], true),
+        command: wrapInCgroup(d.cgroupScript, corralId, [userShell(d.shell), '-lc', setup], { joinOnly: true, wait: true }),
       });
     }
     await d.registry.put({

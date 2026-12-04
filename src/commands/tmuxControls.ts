@@ -6,6 +6,7 @@ import type { SessionsNode } from '../model/sessionsTree';
 import type { RegistryEntry, SessionView, WindowView } from '../model/types';
 import type { Services } from '../services/services';
 import { newShellCommand } from '../services/cgroupWrap';
+import { userShell } from '../env/shell';
 import { sanitizeSessionName } from '../tmux/client';
 import type { TmuxPane } from '../tmux/types';
 import { adoptAgentPaneId, canAdopt, canPin, canUnpin, resolveCwdForNewShell, windowHasAgent } from './targets';
@@ -133,13 +134,19 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
       }
     });
 
-  /** Joins the session's cgroup when delegation works; read at call time, it can be set after activation. */
-  const shellCmd = (s: SessionView): string[] | undefined =>
-    newShellCommand(sv.cgroupScript, s.session.tags?.id, process.env.SHELL || '/bin/sh');
+  /**
+   * Joins the session's cgroup when delegation works and the session's agent runs in a scope; both are read
+   * at call time (delegation can be set up after activation, the scope recorded or cleared by any launch).
+   */
+  const shellCmd = async (s: SessionView): Promise<string[] | undefined> => {
+    if (!sv.cgroupScript || !s.session.tags?.id) return undefined;
+    const parent = await tmux.getOption('session', s.session.id, '@corral_cgroup_parent').catch(() => null);
+    return newShellCommand(sv.cgroupScript, s.session.tags.id, parent, userShell());
+  };
 
   const split = (direction: 'horizontal' | 'vertical') => async (node: Node): Promise<void> => {
     const t = await resolveSplitTarget(sv, node);
-    if (t) await tmux.splitPane({ target: t.paneId, direction, cwd: resolveCwdForNewShell(t.s), command: shellCmd(t.s) });
+    if (t) await tmux.splitPane({ target: t.paneId, direction, cwd: resolveCwdForNewShell(t.s), command: await shellCmd(t.s) });
   };
 
   return [
@@ -166,12 +173,12 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
     }),
     reg('corral.newWindow', async (node) => {
       const s = await resolveSession(sv, node);
-      if (s) await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s), command: shellCmd(s) });
+      if (s) await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s), command: await shellCmd(s) });
     }),
     reg('corral.newWindowInTerminal', async (node) => {
       const s = await resolveSession(sv, node);
       if (!s) return;
-      const windowId = await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s), command: shellCmd(s), detached: true });
+      const windowId = await tmux.newWindow({ target: s.session.id, cwd: resolveCwdForNewShell(s), command: await shellCmd(s), detached: true });
       await terminals.openWindowInOwnTerminal(s.session, windowId);
     }),
     reg('corral.openWindowInTerminal', async (node) => {
@@ -219,7 +226,7 @@ export function registerTmuxControls(sv: Services): vscode.Disposable[] {
         void vscode.window.showWarningMessage('This session has no agent pane');
         return;
       }
-      await tmux.splitPane({ target: s.agentPaneId, direction: 'horizontal', cwd: resolveCwdForNewShell(s), command: shellCmd(s) });
+      await tmux.splitPane({ target: s.agentPaneId, direction: 'horizontal', cwd: resolveCwdForNewShell(s), command: await shellCmd(s) });
       terminals.openSession(s.session);
     }),
     reg('corral.adoptSession', async (node) => {

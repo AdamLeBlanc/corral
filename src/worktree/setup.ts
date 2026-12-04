@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { glob } from 'tinyglobby';
 import type { WorktreeSetupConfig } from '../config/repoConfig';
+import { userShell } from '../env/shell';
 
 async function exists(p: string): Promise<boolean> {
   try {
@@ -69,6 +70,6 @@ export async function runWorktreeSetup(
   return { copied, linked, skipped };
 }
 
-export function setupCommandArgv(cfg: WorktreeSetupConfig, shell: string = process.env.SHELL || '/bin/sh'): string[] | null {
+export function setupCommandArgv(cfg: WorktreeSetupConfig, shell: string = userShell()): string[] | null {
   return cfg.setup.trim() === '' ? null : [shell, '-lc', cfg.setup];
 }

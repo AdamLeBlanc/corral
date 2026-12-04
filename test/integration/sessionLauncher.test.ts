@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -139,8 +139,8 @@ describe('cgroup wrapping', () => {
       const dir = await mkdtemp(join(tmpdir(), 'corral-cg-'));
       const log = join(dir, 'log');
       const script = join(dir, 'cg.sh');
-      await writeFile(script, `#!/bin/sh\necho "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
-      await chmod(script, 0o755);
+      // Not executable: the helper runs through /bin/sh, so its mode doesn't matter.
+      await writeFile(script, `#!/bin/sh\necho "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`, { mode: 0o644 });
       d.cgroupScript = script;
       const lines = async (n: number): Promise<string[]> => {
         let l: string[] = [];
@@ -155,7 +155,7 @@ describe('cgroup wrapping', () => {
       const l = await lines(2);
       expect(l).toHaveLength(2);
       expect(l.filter((x) => x.startsWith('id-1 -- /bin/sh -lc'))).toHaveLength(1);
-      expect(l.filter((x) => x.startsWith('--join-only id-1 -- /bin/sh -lc echo setup'))).toHaveLength(1);
+      expect(l.filter((x) => x.startsWith('--join-only --wait id-1 -- /bin/sh -lc echo setup'))).toHaveLength(1);
       expect(await capture(c, r.sessionId, 'started')).toContain('started');
 
       const pane0 = (await c.snapshot()).panes.find((x) => x.sessionId === r.sessionId && x.isAgent)!;
