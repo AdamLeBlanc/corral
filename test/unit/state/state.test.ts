@@ -1,9 +1,9 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RegistryEntry } from '../../../src/model/types';
-import { resolveStateDir, statusFile } from '../../../src/state/paths';
+import { inboxFile, resolveStateDir, statusFile } from '../../../src/state/paths';
 import { Registry } from '../../../src/state/registry';
 import { StatusStore } from '../../../src/state/status';
 
@@ -22,6 +22,18 @@ describe('resolveStateDir', () => {
   });
   it('prefers the setting', () => {
     expect(resolveStateDir('/s', { HOME: '/h' })).toBe('/s');
+  });
+});
+
+describe('inboxFile', () => {
+  it('lives under inbox/', () => {
+    expect(inboxFile('/s', 'a')).toBe('/s/inbox/a.json');
+  });
+  it('StatusStore.remove deletes the inbox file', async () => {
+    mkdirSync(path.join(dir, 'inbox'), { recursive: true });
+    writeFileSync(inboxFile(dir, 'a'), '{}');
+    await new StatusStore(dir).remove('a');
+    expect(existsSync(inboxFile(dir, 'a'))).toBe(false);
   });
 });
 

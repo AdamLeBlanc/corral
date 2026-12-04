@@ -121,6 +121,7 @@ function claudeSettings(notifierPath: string): string {
     hooks: {
       Notification: hook('needs-attention'),
       Stop: hook('idle'),
+      SessionStart: hook('session-start'),
       UserPromptSubmit: hook('working'),
     },
   });

@@ -15,3 +15,5 @@ export const statusFile = (stateDir: string, id: string): string =>
   path.join(stateDir, 'status', `${id}.json`);
 export const ackFile = (stateDir: string, id: string): string =>
   path.join(stateDir, 'status', `${id}.ack`);
+export const inboxFile = (stateDir: string, id: string): string =>
+  path.join(stateDir, 'inbox', `${id}.json`);

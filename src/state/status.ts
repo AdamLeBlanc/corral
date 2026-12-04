@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { StatusRecord } from '../model/types';
 import { readJsonSafe, writeJsonAtomic } from './atomic';
-import { ackFile, statusFile } from './paths';
+import { ackFile, inboxFile, statusFile } from './paths';
 
 export class StatusStore {
   constructor(private readonly stateDir: string) {}
@@ -23,6 +23,7 @@ export class StatusStore {
   async remove(id: string): Promise<void> {
     await fs.rm(statusFile(this.stateDir, id), { force: true });
     await fs.rm(ackFile(this.stateDir, id), { force: true });
+    await fs.rm(inboxFile(this.stateDir, id), { force: true });
   }
 
   async listIds(): Promise<string[]> {

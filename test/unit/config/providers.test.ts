@@ -20,6 +20,7 @@ describe('buildLaunch', () => {
       hooks: {
         Notification: [{ hooks: [{ type: 'command', command: "'/n.sh' claude needs-attention" }] }],
         Stop: [{ hooks: [{ type: 'command', command: "'/n.sh' claude idle" }] }],
+        SessionStart: [{ hooks: [{ type: 'command', command: "'/n.sh' claude session-start" }] }],
         UserPromptSubmit: [{ hooks: [{ type: 'command', command: "'/n.sh' claude working" }] }],
       },
     });
