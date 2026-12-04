@@ -31,7 +31,7 @@ function entriesOf(sv: Services, arg: Arg): RegistryEntry[] {
 async function restoreOne(sv: Services, entry: RegistryEntry, open: boolean): Promise<void> {
   const provider = findProvider(sv, entry.provider);
   if (!provider) throw new Error(notConfigured(entry.provider));
-  const sessionId = await restoreSession(launcherDeps(sv), entry, provider);
+  const sessionId = await restoreSession(await launcherDeps(sv), entry, provider);
   if (open) {
     const s = (await sv.tmux.snapshot()).sessions.find((x) => x.id === sessionId);
     if (s) sv.terminals.openSession(s);
@@ -100,7 +100,7 @@ async function restartAgentCommand(sv: Services, arg: Arg): Promise<void> {
     return;
   }
   try {
-    await relaunchAgent(launcherDeps(sv), arg.s.agentPaneId, provider, { corralId: tags.id, sessionName: arg.s.session.name });
+    await relaunchAgent(await launcherDeps(sv), arg.s.agentPaneId, provider, { corralId: tags.id, sessionName: arg.s.session.name });
     await sv.refresher.refreshNow();
   } catch (e) {
     void vscode.window.showErrorMessage(`Restart agent failed: ${errText(e)}`);

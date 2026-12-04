@@ -15,5 +15,10 @@ export interface Services {
   stateDir: string;
   /** Installed copy of the notifier (<stateDir>/bin/notifier.sh), the path hooks must reference. */
   notifierPath: string;
+  /**
+   * Installed cgroup helper, once the activation probe shows delegation works; undefined when it doesn't.
+   * Never rejects. Launches await it, so one started while the probe runs still gets a scope.
+   */
+  cgroupScript: Promise<string | undefined>;
   settings: () => Settings;
 }

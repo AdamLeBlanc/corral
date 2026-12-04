@@ -7,6 +7,7 @@ Every knob on the saddle. Settings live under `corral.*` in your VS Code setting
 - [tmux options and your tmux.conf](#tmux-options-and-your-tmuxconf)
 - [Custom tmux prefix](#custom-tmux-prefix)
 - [Adding a provider](#adding-a-provider)
+- [For job runner authors](#for-job-runner-authors)
 
 ## Settings
 
@@ -117,3 +118,19 @@ Any agent CLI can join the herd. Add entries to `corral.providers`:
 ```
 
 `hooks.type` is one of `claude-settings`, `codex-notify` or `none`. With `none`, attention relies on `waitingPatterns` and either `workingPatterns` (if set) or the silence timeout. See [how-it-works.md](how-it-works.md#hooks-and-status).
+
+## For job runner authors
+
+Writing a job runner that agents hand long jobs to? Here's what every Corral agent session carries in its environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `CORRAL_ID` | The session's id. |
+| `CORRAL_STATE_DIR` | Corral's state directory. |
+| `CORRAL_CGROUP_PARENT` | The session's delegated cgroup directory (`.../corral-<id>.scope`). Unset when delegation isn't available. |
+
+- **Job cgroups:** create a sibling of `supervisor` under `$CORRAL_CGROUP_PARENT` (for example `$CORRAL_CGROUP_PARENT/job-1`), write the job's pid to its `cgroup.procs`, and read `memory.peak` and `memory.events` once the job and all its children have exited (`memory.peak` needs Linux 5.19 or later). Remove the directory with `rmdir` when done. Don't put processes directly in `$CORRAL_CGROUP_PARENT`: with `memory` enabled for children, only leaf cgroups can hold processes.
+- **Messaging the agent:** read `$CORRAL_STATE_DIR/inbox/$CORRAL_ID.json` at send time, not at job start, and connect to its `socket` with its `token`. If the file is missing or the connection fails, fall back to the `CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_CODE_MESSAGING_TOKEN` captured when the job started. Codex sessions have no inbox file. See [how-it-works.md](how-it-works.md#sending-word-back).
+- **Checking on a session's jobs:** `systemctl --user status corral-<id>.scope` lists every process in the scope. Corral never stops it; it ends when its last process exits.
+
+More on the scope in [how-it-works.md](how-it-works.md#each-agent-gets-its-own-pen).

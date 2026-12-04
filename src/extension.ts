@@ -8,7 +8,8 @@ import { registerTmuxControls } from './commands/tmuxControls';
 import { Refresher } from './services/refresher';
 import type { Services } from './services/services';
 import { getSettings, onSettingsChanged } from './settings';
-import { installNotifier } from './state/notifierInstall';
+import { probeCgroupDelegation } from './env/cgroup';
+import { installNotifier, installScript } from './state/notifierInstall';
 import { resolveStateDir } from './state/paths';
 import { Registry } from './state/registry';
 import { StatusStore } from './state/status';
@@ -46,9 +47,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     log(`notifier install failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  let cgroupInstalled: string | undefined;
+  try {
+    cgroupInstalled = await installScript(context.asAbsolutePath('resources/corral-cgroup.sh'), stateDir, 'corral-cgroup.sh');
+  } catch (e) {
+    log(`cgroup helper install failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   const refresher = new Refresher({ tmux, status, registry, workspaceState: context.workspaceState, settings: getSettings, log });
   const terminals = new TerminalManager(tmux, settings.tmuxPath);
-  services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, settings: getSettings };
+  // Off the activation path; launches await it. A failed probe or install means unwrapped launches, never a failed one.
+  const cgroupScript = probeCgroupDelegation()
+    .then((probe) => {
+      if (!probe.ok) log(`cgroup delegation unavailable (${probe.reason}); agents start without CORRAL_CGROUP_PARENT`);
+      return probe.ok ? cgroupInstalled : undefined;
+    })
+    .catch((e: unknown) => {
+      log(`cgroup delegation check failed: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    });
+  const sv: Services = { tmux, status, registry, refresher, terminals, stateDir, notifierPath, cgroupScript, settings: getSettings };
+  services = sv;
 
   const sessionsView = new SessionsView(refresher, context.workspaceState);
   const worktreesView = new WorktreesView(refresher);

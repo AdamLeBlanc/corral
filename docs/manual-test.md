@@ -94,6 +94,22 @@ Verify the `BUILTIN_PROVIDERS` fallback `waitingPatterns` against the real CLIs:
 7. Exit an agent (`/exit`) in a live session: the session shows `exited` with a Restart Agent inline button. Restart resumes the conversation in the same pane.
 8. Rename a session, then `tmux kill-server`, then restore. It comes back with the new name.
 
+## Cgroup and inbox
+
+Needs Linux with a systemd user manager (`systemctl --user status` works), unless noted.
+
+- Start a new Claude session. In its agent pane (or Open Shell Beside Agent), `echo $CORRAL_CGROUP_PARENT` prints a path ending in `/corral-<id>.scope`, and `cat /proc/self/cgroup` ends in `/corral-<id>.scope/supervisor`. `cat $CORRAL_CGROUP_PARENT/cgroup.subtree_control` contains `memory`. `tmux show-options -v -t <session> @corral_cgroup_parent` prints the same path.
+- A job cgroup works: `mkdir $CORRAL_CGROUP_PARENT/job-1; sh -c 'echo $$ > "$1/cgroup.procs"; exec dd if=/dev/zero of=/dev/null bs=50M count=1' x $CORRAL_CGROUP_PARENT/job-1; cat $CORRAL_CGROUP_PARENT/job-1/memory.peak; rmdir $CORRAL_CGROUP_PARENT/job-1`: the peak is about 50 MB or more.
+- Start a detached job in the scope (`setsid sleep 600 &` from the agent's shell), then Restart Agent: the new agent's `/proc/self/cgroup` still ends in `/supervisor` of the same scope, and `systemctl --user status corral-<id>.scope` lists the `sleep`. Same after a resume, and after `tmux kill-server` and Restore Session.
+- Kill Session: the scope stays while the `sleep` runs, and disappears when it exits (`systemctl --user stop corral-<id>.scope` ends it sooner).
+- Setup window: set the repo's `setup` command (`corral.worktreeSetup` or `.corral.json`) to `cat /proc/self/cgroup; sleep 30` and start a session on a new worktree. The `setup` window prints a line ending in `/corral-<id>.scope/supervisor`.
+- New Window, New Window in Own Terminal, Split Pane and Open Shell Beside Agent in a managed session: `cat /proc/self/cgroup` ends in `/supervisor`, and the window opens at once. A window made with `prefix c` does not join.
+- Windows Corral opens in a session with a scope run `$SHELL -l` from VS Code's environment, not tmux's `default-shell`: with `set -g default-shell /bin/sh` in tmux, New Window still opens your `$SHELL`.
+- In a session without a scope (adopt a plain tmux session, or `tmux set-option -u -t <session> @corral_cgroup_parent` on a managed one): New Window and Split Pane open tmux's default shell at once, with no blank wait.
+- Ctrl-Z does nothing: press it in the agent pane, and in `sleep 100` started through the wrapper (`sh <stateDir>/bin/corral-cgroup.sh --join-only "$CORRAL_ID" -- sleep 100` from a window Corral opened). The command keeps running, nothing is printed, it isn't started a second time (`ps -t <pane tty>` lists one `sleep`), and Ctrl-C still ends it.
+- On a host without systemd (macOS, or a container): sessions start as before, `CORRAL_CGROUP_PARENT` is unset, and the Corral output channel shows one `cgroup delegation unavailable (<reason>); agents start without CORRAL_CGROUP_PARENT` line per window load.
+- Inbox: in a Claude session, `<stateDir>/inbox/<CORRAL_ID>.json` exists with mode `-rw-------` and names a `socket` under `/run/user/<uid>/cc-socks/`. Restart Agent: the file's `socket` and `ts` change. A Codex session has no inbox file. Clean up the session: the file is gone.
+
 ## Packaging and install
 
 - Build the VSIX with `npm run build && npm run package`, then `code --install-extension corral-0.1.0.vsix` and reload the window.
