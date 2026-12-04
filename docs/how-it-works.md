@@ -7,6 +7,8 @@ What's goin' on under the hat: how Corral knows an agent is waiting, where it ke
 - [State directory](#state-directory)
 - [Git commands](#git-commands)
 - [The tmux tags](#the-tmux-tags)
+- [Each agent gets its own pen](#each-agent-gets-its-own-pen)
+- [Sending word back](#sending-word-back)
 - [Known limitations](#known-limitations)
 
 For the original design and the reasons behind it, see [design.md](design.md).
@@ -35,6 +37,8 @@ No hook data? Corral falls back to reading the screen:
 ```
 <stateDir>/               # ~/.local/state/corral by default
   bin/notifier.sh         # installed copy of the hook notifier
+  bin/corral-cgroup.sh    # installed copy of the cgroup wrapper
+  inbox/<id>.json         # live Claude messaging socket of a session (Claude only)
   sessions/<id>.json      # registry: what is needed to restore a session
   status/<id>.json        # latest hook status of a session
   status/<id>.ack         # acknowledgement of a waiting episode
@@ -55,6 +59,44 @@ Corral brands its cattle with tmux user options, so plain tmux can see everythin
 - On the agent pane: `@corral_agent`, plus `remain-on-exit on` so an exited agent stays visible and can be restarted.
 - On grouped `<session>-view-N` sessions, created when you open a window in its own terminal ("Open Window in Own Terminal"): `@corral_view`.
 - Globally, once per tmux server: `@corral_server_init` (see [configuration.md](configuration.md#tmux-options-and-your-tmuxconf)).
+
+## Each agent gets its own pen
+
+On Linux with a systemd user manager, every agent session gets its own delegated cgroup, so a job runner the agent starts can fence off and measure each job's memory:
+
+- The agent starts through `<stateDir>/bin/corral-cgroup.sh`, which runs it in a systemd user scope named `corral-<CORRAL_ID>.scope`, created with `Delegate=yes`.
+- Inside the scope, the agent sits in a `supervisor` leaf cgroup, and `memory` is enabled in the scope's `cgroup.subtree_control`. A job runner can create sibling cgroups of `supervisor` (for example `job-1`), move a job in, and read `memory.peak`, `memory.events` and the rest after the job ends.
+- The scope's cgroup directory (for example `/sys/fs/cgroup/user.slice/.../corral-<id>.scope`) is exported to the agent as `CORRAL_CGROUP_PARENT`, and recorded on the tmux session as the user option `@corral_cgroup_parent`.
+- New, restarted, resumed and restored sessions all get this. When the scope is still alive (a job is still running in it), the restarted agent joins the existing scope's `supervisor` instead of making a new one.
+- Windows and splits Corral opens in a managed session (the `setup` window, New Window, New Window in Own Terminal, the Split commands, Open Shell Beside Agent) join the session's scope too. They only join: if the scope isn't running, the shell starts plainly. These windows run `$SHELL -l` from VS Code's environment, not tmux's `default-shell` or `default-command`.
+- Windows and panes made with tmux keys (`prefix c`, `prefix %`) don't join. Start jobs from the agent's own shell or a window Corral opened.
+- Corral never stops the scope: not on Kill Session, cleanup, or worktree removal. A detached job outlives its agent and its session; the scope ends when its last process exits. Check on it with `systemctl --user status corral-<id>.scope`.
+- Lingering: without `loginctl enable-linger`, logging out of your last login session stops your systemd user manager, and the scopes with it (the same holds for tmux started under it). Run `loginctl enable-linger` if jobs must survive a logout.
+
+Where it can't work (macOS, no systemd user manager, a container without delegation, a failing `systemd-run --user`, or no `memory` controller), agents start exactly as before, without `CORRAL_CGROUP_PARENT`. Corral checks once at activation and writes one line to the Corral output channel:
+
+```
+cgroup delegation unavailable (<reason>); agents start without CORRAL_CGROUP_PARENT
+```
+
+The wrapper also falls back to a plain start by itself if anything fails at launch time, so a launch never fails because of the cgroup. Set `CORRAL_CGROUP_DEBUG=1` in the environment to see its reasons on stderr. Sessions started before this feature keep running without a scope until restarted.
+
+## Sending word back
+
+Claude Code gives its hooks a messaging socket (`CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_CODE_MESSAGING_TOKEN`), but the socket path changes every time `claude` restarts. So a job started before Restart Agent, a resume or a reboot restore would report to a dead socket. Corral keeps a stable address per session instead:
+
+- `<stateDir>/inbox/<CORRAL_ID>.json` (that is, `$CORRAL_STATE_DIR/inbox/$CORRAL_ID.json`) names the socket and token of the `claude` running that session right now:
+
+  ```json
+  {"socket":"/run/user/1000/cc-socks/12345.sock","token":"<token>","ts":1764800000000}
+  ```
+
+  `ts` is when it was written, in milliseconds since the epoch.
+- The notifier writes it atomically with mode 0600 on every Claude hook, including a `SessionStart` hook Corral adds, so it is refreshed on start, resume, restore and every turn.
+- It is deleted with the session's status when the session is cleaned up.
+- Claude only: Codex and other providers get no inbox file.
+
+Any process holding `CORRAL_ID` and `CORRAL_STATE_DIR` (a job, a worker) can read the file at the moment it wants to send. See [configuration.md](configuration.md#for-job-runner-authors).
 
 ## Known limitations
 
