@@ -24,7 +24,8 @@ case "$2" in
     fi
     if [ "\$3" != --quiet ]; then [ "\$rc" = 0 ] && echo active || echo inactive; fi
     exit "\$rc" ;;
-  show) echo /fake/corral-x.scope ;;
+  # Only the form systemd 230+ accepts; -P needs 246.
+  show) [ "\$3 \$4" = "--property=ControlGroup --value" ] && echo /fake/corral-x.scope || exit 1 ;;
 esac
 `;
 

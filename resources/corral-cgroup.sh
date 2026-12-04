@@ -114,7 +114,7 @@ joinable() {
   n=0
   while :; do
     if active; then
-      cgpath=$(systemctl --user show -P ControlGroup "$unit" 2>/dev/null)
+      cgpath=$(systemctl --user show --property=ControlGroup --value "$unit" 2>/dev/null)
       [ -n "$cgpath" ] && [ -e "$root$cgpath/supervisor/cgroup.procs" ] && return 0
     fi
     [ $wait_join = 1 ] && [ $n -lt 30 ] || return 1

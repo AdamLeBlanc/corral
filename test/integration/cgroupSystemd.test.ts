@@ -40,7 +40,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function waitHeld(id: string): Promise<void> {
   const unit = `corral-${id}.scope`;
   for (let i = 0; i < 50; i++) {
-    const cg = spawnSync('systemctl', ['--user', 'show', '-P', 'ControlGroup', unit], { encoding: 'utf8' }).stdout.trim();
+    const cg = spawnSync('systemctl', ['--user', 'show', '--property=ControlGroup', '--value', unit], { encoding: 'utf8' }).stdout.trim();
     const procs = cg ? path.join('/sys/fs/cgroup', cg, 'supervisor', 'cgroup.procs') : '';
     const active = spawnSync('systemctl', ['--user', 'is-active', '--quiet', unit]).status === 0;
     if (active && procs && existsSync(procs) && readFileSync(procs, 'utf8').trim()) return;
