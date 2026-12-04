@@ -66,19 +66,36 @@ sdrun() {
 }
 active() { systemctl --user is-active --quiet "$unit" 2>/dev/null; }
 started() { [ ! -e "$marker" ]; }
+# A join can arrive before the creator has made the unit or 'supervisor' (the setup window opens right after
+# the agent's launch): wait up to about 3s for both. Sets cgpath.
+joinable() {
+  n=0
+  while [ $n -lt 30 ]; do
+    if active; then
+      cgpath=$(systemctl --user show -P ControlGroup "$unit" 2>/dev/null)
+      [ -n "$cgpath" ] && [ -e "$root$cgpath/supervisor/cgroup.procs" ] && return 0
+    fi
+    sleep 0.1 2>/dev/null || { sleep 1; n=$((n + 9)); }
+    n=$((n + 1))
+  done
+  return 1
+}
 run_join() {
-  cgpath=$(systemctl --user show -P ControlGroup "$unit" 2>/dev/null)
-  [ -n "$cgpath" ] || return 1
+  joinable || return 1
   sdrun --user --scope --quiet --collect -- sh -c "$join" corral-cgroup "$marker" "$root$cgpath" "$@"
 }
 give_up() { rm -f "$marker"; plain "$@"; }   # give_up "reason" "$@"
 
+if [ $join_only = 1 ]; then
+  run_join "$@"; rc=$?
+  started && exit $rc
+  give_up "no $unit to join" "$@"
+fi
 if active; then
   run_join "$@"; rc=$?
   started && exit $rc
   give_up "joining $unit failed" "$@"
 fi
-[ $join_only = 1 ] && give_up "no $unit to join" "$@"
 
 sdrun --user --scope --quiet --collect -p Delegate=yes --unit="corral-$id" -- \
   sh -c "$create" corral-cgroup "$marker" "$root" "$@"

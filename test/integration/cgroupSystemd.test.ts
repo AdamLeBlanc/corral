@@ -16,6 +16,8 @@ function cleanEnv(): NodeJS.ProcessEnv {
   delete env.TMUX;
   delete env.TMUX_PANE;
   delete env.CORRAL_CGROUP_PARENT;
+  delete env.CORRAL_CGROUP_ROOT;
+  delete env.CORRAL_CGROUP_DEBUG;
   return env;
 }
 
@@ -107,6 +109,21 @@ describe.skipIf(!supported)('corral-cgroup.sh against real systemd', () => {
     const id = newId();
     await holdScope(id);
     const r = wrap(['--join-only', id, '--', 'sh', '-c', 'cat /proc/self/cgroup; echo "P=$CORRAL_CGROUP_PARENT"']);
+    expect(r.status).toBe(0);
+    expect(cgroupLine(r.stdout)).toMatch(new RegExp(`/corral-${id}\\.scope/supervisor$`));
+    expect(r.stdout).toMatch(new RegExp(`^P=.*/corral-${id}\\.scope$`, 'm'));
+  });
+
+  it('join-only started right after the creator still joins', async () => {
+    // Like the setup window, opened right after the agent's launch: no waiting for the scope first.
+    const id = newId();
+    const holder = spawn('sh', [script, id, '--', 'sleep', '30'], { env: cleanEnv(), stdio: 'ignore' });
+    holders.push(holder);
+    const r = spawnSync(
+      'sh',
+      [script, '--join-only', id, '--', 'sh', '-c', 'cat /proc/self/cgroup; echo "P=$CORRAL_CGROUP_PARENT"'],
+      { env: cleanEnv(), encoding: 'utf8', timeout: 15000 },
+    );
     expect(r.status).toBe(0);
     expect(cgroupLine(r.stdout)).toMatch(new RegExp(`/corral-${id}\\.scope/supervisor$`));
     expect(r.stdout).toMatch(new RegExp(`^P=.*/corral-${id}\\.scope$`, 'm'));

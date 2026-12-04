@@ -11,7 +11,13 @@ const testCommand = ['sh', '-c', 'echo ran:$CORRAL_CGROUP_PARENT >> "$LOG"; exit
 
 const systemctlStub = `#!/bin/sh
 case "$2" in
-  is-active) exit "\${STUB_ACTIVE:-3}" ;;
+  is-active)
+    # STUB_ACTIVE_AFTER=N: inactive for the first N checks, then active (counted in a state file).
+    if [ -n "\$STUB_ACTIVE_AFTER" ]; then
+      echo x >> "\$LOG.polls"
+      [ "\$(wc -l < "\$LOG.polls")" -gt "\$STUB_ACTIVE_AFTER" ] && exit 0 || exit 3
+    fi
+    exit "\${STUB_ACTIVE:-3}" ;;
   show) echo /fake/corral-x.scope ;;
 esac
 `;
@@ -27,6 +33,7 @@ exec "$@"
 let dir: string;
 let log: string;
 let stubBin: string;
+let cgRoot: string;
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'corral-cgroup-'));
   log = path.join(dir, 'log');
@@ -34,6 +41,10 @@ beforeEach(() => {
   mkdirSync(stubBin);
   writeFileSync(path.join(stubBin, 'systemctl'), systemctlStub, { mode: 0o755 });
   writeFileSync(path.join(stubBin, 'systemd-run'), systemdRunStub, { mode: 0o755 });
+  // A fake cgroup root where the stubbed unit's supervisor exists, so joins can proceed.
+  cgRoot = path.join(dir, 'cgroot');
+  mkdirSync(path.join(cgRoot, 'fake/corral-x.scope/supervisor'), { recursive: true });
+  writeFileSync(path.join(cgRoot, 'fake/corral-x.scope/supervisor/cgroup.procs'), '');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -48,7 +59,7 @@ function run(args: string[], env: Record<string, string> = {}, opts: { stubs?: b
   const PATH = opts.stubs === false ? minimalPath() : `${stubBin}:${process.env.PATH ?? ''}`;
   return spawnSync('sh', [script, ...args], {
     cwd: opts.cwd ?? dir,
-    env: { PATH, LOG: log, CORRAL_CGROUP_ROOT: path.join(dir, 'no-such-cgroup-root'), ...env },
+    env: { PATH, LOG: log, CORRAL_CGROUP_ROOT: cgRoot, ...env },
     encoding: 'utf8',
   });
 }
@@ -117,6 +128,32 @@ describe('corral-cgroup.sh', () => {
     expect(r.status).toBe(0);
     expect(runLines()).toEqual([]);
     expect(ranLines()).toHaveLength(1);
+  });
+
+  it('join-only waits for a scope that appears shortly after', () => {
+    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE_AFTER: '3' });
+    expect(r.status).toBe(0);
+    const lines = runLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('--unit=');
+    expect(ranLines()).toHaveLength(1);
+  });
+
+  it('join-only gives up within about 3 seconds', () => {
+    const start = Date.now();
+    const r = run(['--join-only', 'abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '3', RC: '4' });
+    expect(Date.now() - start).toBeLessThan(6000);
+    expect(r.status).toBe(4);
+    expect(runLines()).toEqual([]);
+    expect(ranLines()).toEqual(['ran:']);
+  });
+
+  it('a join waits for supervisor and falls back if it never appears', () => {
+    rmSync(path.join(cgRoot, 'fake'), { recursive: true });
+    const r = run(['abc', '--', ...testCommand], { STUB_RUN: 'run', STUB_ACTIVE: '0' });
+    expect(r.status).toBe(0);
+    expect(runLines()).toEqual([]);
+    expect(ranLines()).toEqual(['ran:']);
   });
 
   it.each([
